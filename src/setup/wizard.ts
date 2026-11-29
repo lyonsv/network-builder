@@ -43,7 +43,7 @@ export interface SetupFlags {
   agent?: boolean;
   status?: boolean;
   json?: boolean;
-  /** --agent: wait up to N minutes for a connections export to land in Downloads, then import it */
+  /** --agent: wait up to N minutes for Connections.csv to land in Downloads, then import it */
   watchDownloads?: number;
 }
 
@@ -300,6 +300,7 @@ async function stepApp(s: SetupState): Promise<void> {
   }
 }
 
+/** Copy the optional Chrome extensions into the data folder (Chrome keeps pointing at those folders). */
 async function refreshExtensions(): Promise<void> {
   const { exporterDir, captureDir, extDir } = paths();
   mkdirSync(extDir, { recursive: true });
@@ -371,18 +372,25 @@ async function loadUnpacked(dir: string, name: string): Promise<boolean> {
 
 async function stepExtensions(s: SetupState): Promise<void> {
   if (skipped('extensions')) return;
-  step('Chrome');
+  step('Chrome extensions (optional)');
   await refreshExtensions();
   const { exporterDir, captureDir } = paths();
   s.chrome.exporter = chromeHasExtension(exporterDir);
   s.chrome.capture = chromeHasExtension(captureDir);
   if (!interactive) return ok(`Extensions ready in ${tildify(path.dirname(exporterDir))}`);
-  if (!chromeInstalled()) return warn('Google Chrome is not installed. You can still import LinkedIn\'s own export (next step), or install Chrome from https://www.google.com/chrome/ and run setup again.');
+  if (!chromeInstalled()) {
+    return warn(
+      "Google Chrome isn't installed. Importing Connections.csv needs no browser; the Chrome exporter and profile capture need Chrome.",
+    );
+  }
   if (s.chrome.exporter) ok('LinkedIn Connections Exporter is in Chrome');
   if (s.chrome.capture) ok('Network Builder for LinkedIn (profile capture) is in Chrome');
+  if (!s.chrome.exporter && !s.chrome.capture) {
+    info('Nothing to add yet: choose Chrome extension at the next question, or load one of these folders in chrome://extensions.');
+  }
 }
 
-/** newest likely connections file in Downloads (export CSV, LinkedIn's Connections.csv, or LinkedIn's data-export zip) */
+/** newest connections CSV in Downloads (LinkedIn's Connections.csv, or the exporter's linkedin-connections-*.csv) */
 export function latestExport(since = 0, dir = path.join(home, 'Downloads')): string | undefined {
   let best: { f: string; m: number } | undefined;
   let names: string[] = [];
@@ -392,51 +400,37 @@ export function latestExport(since = 0, dir = path.join(home, 'Downloads')): str
     return undefined;
   }
   for (const n of names) {
-    if (!/^(linkedin-connections-.*\.csv|Connections.*\.csv|Basic_LinkedInDataExport.*\.zip|Complete_LinkedInDataExport.*\.zip)$/i.test(n)) continue;
+    if (!/^(linkedin-connections-.*\.csv|Connections.*\.csv)$/i.test(n)) continue;
     if (/\.(crdownload|download)$/i.test(n)) continue;
     const f = path.join(dir, n);
-    const m = statSync(f).mtimeMs;
+    let st;
+    try {
+      st = statSync(f);
+    } catch {
+      continue;
+    }
+    // ctime catches a Connections.csv extracted from a ZIP (the entry keeps the archive's old mtime)
+    const m = Math.max(st.mtimeMs, st.ctimeMs);
     if (m > since && (!best || m > best.m)) best = { f, m };
   }
   return best?.f;
 }
 
-/** a LinkedIn data-export zip → its Connections.csv, extracted into the data folder */
-function csvFromExport(file: string): string {
-  if (!/\.zip$/i.test(file)) return file;
-  const out = path.join(paths().dataDir, 'imports');
-  mkdirSync(out, { recursive: true });
-  const target = path.join(out, `Connections-${new Date().toISOString().slice(0, 10)}.csv`);
-  const listing = execFileSync('unzip', ['-Z1', file], { encoding: 'utf8' }).split('\n');
-  const entry = listing.find((l) => /(^|\/)Connections\.csv$/i.test(l.trim()));
-  if (!entry) throw new Error(`no Connections.csv inside ${path.basename(file)}`);
-  const csv = execFileSync('unzip', ['-p', file, entry.trim()]);
-  writeFileSync(target, csv);
-  return target;
-}
-
 async function runImport(file: string): Promise<boolean> {
-  let csv: string;
-  try {
-    csv = csvFromExport(file);
-  } catch (e) {
-    warn(`Couldn't read ${path.basename(file)}: ${(e as Error).message}`);
-    return false;
-  }
   let n = 0;
   try {
-    n = (await readPeopleCsv(csv)).result.people.length;
+    n = (await readPeopleCsv(file)).result.people.length;
   } catch (e) {
-    warn(`Couldn't read ${path.basename(csv)}: ${(e as Error).message}`);
+    warn(`Couldn't read ${path.basename(file)}: ${(e as Error).message}`);
     return false;
   }
   const usd = Math.max(0.01, n * HEADLINE_USD_PER_PERSON);
   info(`${n.toLocaleString('en')} connections. Claude reads each headline (role, seniority, industry): about $${usd.toFixed(2)} of your Claude plan, ${n > 1500 ? 'a few minutes' : 'a minute or two'}.`);
   if (interactive && !(await confirm('Import them now?'))) return false;
   const { launcher } = paths();
-  const r = await execa(launcher[0]!, [...launcher.slice(1), 'import', csv, '--no-serve'], { stdio: 'inherit', reject: false });
+  const r = await execa(launcher[0]!, [...launcher.slice(1), 'import', file, '--no-serve'], { stdio: 'inherit', reject: false });
   if (r.exitCode !== 0) {
-    warn(`The import stopped. Run it again (finished work is kept): network-builder import "${csv}" --no-serve`);
+    warn(`The import stopped. Run it again (finished work is kept): network-builder import "${file}" --no-serve`);
     return false;
   }
   return true;
@@ -444,8 +438,8 @@ async function runImport(file: string): Promise<boolean> {
 
 async function waitForExport(since: number, minutes: number, allowTyping: boolean): Promise<string | undefined> {
   const spin = interactive ? p.spinner() : undefined;
-  spin?.start(`Watching your Downloads folder for the file${allowTyping ? ' (press Enter to choose a file instead)' : ''}`);
-  if (!interactive) say(`  Watching ~/Downloads for a connections export (up to ${minutes} min)…`);
+  spin?.start(`Watching your Downloads folder for a connections CSV${allowTyping ? ' (press Enter to choose a file instead)' : ''}`);
+  if (!interactive) say(`  Watching ~/Downloads for Connections.csv or the exporter's CSV (up to ${minutes} min)…`);
   const key = allowTyping ? onEnter() : undefined;
   try {
     const until = Date.now() + minutes * 60_000;
@@ -469,7 +463,7 @@ async function waitForExport(since: number, minutes: number, allowTyping: boolea
 
 async function askForFile(): Promise<string | undefined> {
   for (;;) {
-    const v = bail(await p.text({ message: 'Drag the CSV (or LinkedIn zip) into this window, or paste its path. Leave empty to skip.' }));
+    const v = bail(await p.text({ message: "Drag the CSV (Connections.csv or the exporter's) into this window, or paste its path. Leave empty to skip." }));
     if (!String(v ?? '').trim()) return undefined;
     const f = cleanTypedPath(String(v));
     if (existsSync(f)) return f;
@@ -482,7 +476,7 @@ async function stepConnections(s: SetupState, watchMinutes?: number): Promise<vo
   if (s.people > 0) {
     ok(`${s.people.toLocaleString('en')} connections in your network`);
     if (!interactive) return;
-    if (!(await confirm('Import a newer export too? (adds new connections, refreshes job titles)', false))) return;
+    if (!(await confirm('Import a newer Connections.csv too? (adds new connections, refreshes job titles)', false))) return;
   }
   const started = Date.now();
   if (!interactive) {
@@ -501,9 +495,9 @@ async function stepConnections(s: SetupState, watchMinutes?: number): Promise<vo
     await p.select({
       message: 'How do you want to get your connections?',
       options: [
-        { value: 'exporter', label: 'Chrome extension', hint: 'recommended · about a minute per 500 connections' },
-        { value: 'linkedin', label: "LinkedIn's own export", hint: 'no extension · LinkedIn emails it, from 10 minutes to a day' },
-        { value: 'file', label: 'I already have the file' },
+        { value: 'linkedin', label: "LinkedIn's own export (Connections.csv)", hint: 'recommended · no extension · LinkedIn emails it, from 10 minutes to a day' },
+        { value: 'exporter', label: 'Chrome extension', hint: 'fast · saves a CSV from your Connections page' },
+        { value: 'file', label: 'I already have the file', hint: 'Connections.csv or the exporter’s CSV' },
         { value: 'skip', label: 'Skip for now' },
       ],
     }),
@@ -518,7 +512,8 @@ async function stepConnections(s: SetupState, watchMinutes?: number): Promise<vo
         'LinkedIn just opened "Get a copy of your data".',
         `1. Choose ${pc.bold('Want something in particular?')} and tick ${pc.bold('Connections')}.`,
         `2. Click ${pc.bold('Request archive')} (LinkedIn may ask for your password).`,
-        '3. When the email arrives, download the file. I\'ll spot it in Downloads,',
+        '3. When the email arrives, download the file. If it is a zip, unzip it and keep Connections.csv.',
+        "I'll spot Connections.csv in Downloads,",
         `   or run ${pc.cyan('network-builder setup')} again then.`,
       ].join('\n'),
       "LinkedIn's export",
@@ -528,7 +523,7 @@ async function stepConnections(s: SetupState, watchMinutes?: number): Promise<vo
   }
   if (how === 'exporter') {
     if (!chromeInstalled()) {
-      warn("Chrome isn't installed. Use LinkedIn's own export instead, or install Chrome and run setup again.");
+      warn("Chrome isn't installed. Use LinkedIn's own export instead, or install Chrome from https://www.google.com/chrome/ and run setup again.");
       return;
     }
     const { exporterDir } = paths();
@@ -656,7 +651,7 @@ export async function runSetup(flags: SetupFlags): Promise<number> {
         `Your LinkedIn network → target lists → your ${pc.bold('Ahoy')} pipeline, with Claude.`,
         '',
         `• the ${pc.bold('Network Builder')} app in your Dock, and Claude Code connected to your network`,
-        `• your ${pc.bold('LinkedIn connections')}, exported and imported`,
+        `• your ${pc.bold('LinkedIn connections')} imported (Connections.csv or the exporter's CSV)`,
         `• a check that ${pc.bold('Ahoy')} is connected`,
         '',
         pc.dim(`About 10 minutes. Your network stays on this Mac (${tildify(paths().dataDir)}).`),
@@ -692,9 +687,15 @@ export async function runSetup(flags: SetupFlags): Promise<number> {
     say('\nNEXT STEPS FOR THE HUMAN (walk them through one at a time):');
     for (const i of pending) say(`- ${i.todo}`);
     if (!s.chrome.exporter && s.people === 0) {
-      say(`- To add the exporter: copy the folder path to the clipboard (printf '%s' "${s.chrome.exporterDir}" | pbcopy), open chrome://extensions, then they turn on Developer mode → Load unpacked → ⌘⇧G → ⌘V → Enter → Select.`);
+      say(
+        `- Faster with Chrome: load the connections exporter (printf '%s' "${s.chrome.exporterDir}" | pbcopy, open chrome://extensions, Developer mode → Load unpacked → ⌘⇧G → ⌘V → Enter → Select), then Start export on ${CONNECTIONS_URL}.`,
+      );
     }
-    if (s.people === 0) say(`- When they have started the export, run: ${CMD} setup --agent --watch-downloads 30   (waits for the file in Downloads and imports it)`);
+    if (s.people === 0) {
+      say(
+        `- After Connections.csv (unzipped if LinkedIn sent a zip) or the exporter's CSV lands in Downloads, run: ${CMD} setup --agent --watch-downloads 30   (waits for the file in Downloads and imports it)`,
+      );
+    }
     say('- Then they restart Claude Code (type /exit, then `claude --continue`) so it loads network-builder.');
     say(`\nCheck any time: ${CMD} setup --status`);
     return 0;

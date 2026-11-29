@@ -95,6 +95,25 @@ describe('schema', () => {
 });
 
 describe('people', () => {
+  it('replacePeople removes absent ids, keeps artifacts, and unlinks their cached profiles', () => {
+    store.upsertPeople([person('a'), person('b'), person('c')], 'one.csv');
+    const profile: Profile = { company: 'Fund', role: 'Partner', seniority: 'partner', function: 'investing', industry: 'vc', tags: ['investor'], region: '' };
+    store.setProfile('key-a', profile, 'a', 'haiku');
+    store.setProfile('key-b', profile, 'b', 'haiku');
+    const lens = store.createLens({ goal: 'angels', rankModel: 'haiku', rerankModel: '', rerankTop: 0 });
+    store.setLensScores([{ lensId: lens.id, personId: 'a', score: 90, reason: 'kept', basis: 'headline', model: 'haiku', inputHash: 'x', scoredAt: '2026-01-01T00:00:00.000Z' }]);
+
+    const res = store.replacePeople([person('a', { title: 'GP at New Fund' }), person('d')], 'two.csv');
+    expect(res).toEqual({ added: 1, removed: 2 });
+    expect(store.peopleIds().sort()).toEqual(['a', 'd']);
+    expect((store.db.prepare("SELECT title FROM people WHERE id = 'a'").get() as { title: string }).title).toBe('GP at New Fund');
+    // paid artifacts survive, invisible while the person is gone
+    expect(store.db.prepare("SELECT COUNT(*) AS n FROM lens_scores WHERE person_id = 'a'").get()).toMatchObject({ n: 1 });
+    // the cache row survives, but no longer claims a removed person
+    expect(store.db.prepare("SELECT person_id FROM profiles WHERE key = 'key-a'").get()).toMatchObject({ person_id: 'a' });
+    expect(store.db.prepare("SELECT person_id FROM profiles WHERE key = 'key-b'").get()).toMatchObject({ person_id: null });
+  });
+
   it('upserts: keeps first_seen, refreshes title, keeps email when the new export lacks it', () => {
     store.upsertPeople([person('a', { email: 'a@x.com' })], 'one.csv', '2024-01-01T00:00:00.000Z');
     store.upsertPeople([person('a', { title: 'GP at New Fund', email: '' }), person('b')], 'two.csv', '2025-01-01T00:00:00.000Z');

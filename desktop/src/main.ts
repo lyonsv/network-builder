@@ -193,16 +193,16 @@ async function boot(): Promise<void> {
   let args: string[] = [];
   let busy = 'Starting your network explorer…';
   if (!hasDatabase() && !SMOKE) {
-    await win.loadURL(page('Welcome', '<h2>Welcome to Network Builder</h2><p>Pick the CSV of your LinkedIn connections to get started.</p>'));
+    await win.loadURL(page('Welcome', '<h2>Welcome to Network Builder</h2><p>Pick your LinkedIn connections CSV — <b>Connections.csv</b> from LinkedIn’s export, or the CSV the Chrome exporter saves.</p>'));
     const r = await dialog.showOpenDialog(win, {
       title: 'Choose your LinkedIn connections CSV',
-      message: 'Export it with the Chrome extension (github.com/lyonsv/chrome-linkedin-connections-exporter) or from LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',
+      message: 'LinkedIn → Settings → Data privacy → Get a copy of your data → Connections, then unzip and pick Connections.csv. Or pick the CSV saved by the connections exporter.',
       properties: ['openFile'],
       filters: [{ name: 'CSV', extensions: ['csv'] }],
       defaultPath: app.getPath('downloads'),
     });
     if (r.canceled || !r.filePaths[0]) {
-      await win.loadURL(page('Welcome', '<h2>No connections yet</h2><p>Use <b>File → Import Connections CSV…</b> when you have your export.</p>'));
+      await win.loadURL(page('Welcome', '<h2>No connections yet</h2><p>Use <b>File → Import LinkedIn Connections CSV…</b> when you have the file.</p>'));
       return;
     }
     args = ['import', r.filePaths[0]];
@@ -230,7 +230,8 @@ async function boot(): Promise<void> {
 async function importCsv(): Promise<void> {
   if (!win) return;
   const r = await dialog.showOpenDialog(win, {
-    title: 'Import a connections or leads CSV',
+    title: 'Import a LinkedIn connections CSV',
+    message: "LinkedIn's Connections.csv (unzip its export first) or the CSV saved by the connections exporter.",
     properties: ['openFile'],
     filters: [{ name: 'CSV', extensions: ['csv'] }],
     defaultPath: app.getPath('downloads'),
@@ -256,7 +257,7 @@ function buildMenu(): void {
     {
       label: 'File',
       submenu: [
-        { label: 'Import Connections CSV…', accelerator: 'CmdOrCtrl+O', click: () => void importCsv() },
+        { label: 'Import LinkedIn Connections CSV…', accelerator: 'CmdOrCtrl+O', click: () => void importCsv() },
         { type: 'separator' },
         { label: 'Open in Browser', click: () => explorerUrl && void shell.openExternal(explorerUrl) },
         { label: 'Show Data Folder', click: () => void shell.openPath(dataHome()) },

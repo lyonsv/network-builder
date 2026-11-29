@@ -55,7 +55,7 @@ explorerOptions(
         'All model calls go through your local Claude Code CLI login, so no API key is needed.\n' +
         `Your data lives in ${tildify(REPORTS_ROOT)} (set NETWORK_BUILDER_HOME to move it).`,
     )
-    .option('-i, --input <path>', 'import a connections CSV (LinkedIn export or any CSV with name/title/url/date columns)')
+    .option('-i, --input <path>', "import a connections CSV (LinkedIn's Connections.csv, the Chrome exporter's, or any CSV with name/title/url/date columns)")
     .option('-p, --prompt <goal>', 'create (or refresh) a lens for this goal, e.g. "potential angel investors"'),
 )
   .option('--dry-run', 'show what would happen; make no model calls and write nothing')
@@ -91,7 +91,7 @@ explorerOptions(
 explorerOptions(
   program
     .command('import')
-    .description('add people from a CSV (LinkedIn connections export or any lead list); repeat imports merge, then the explorer opens')
+    .description("add people from a LinkedIn connections CSV (Connections.csv or the exporter's, or any lead list); repeat imports merge, then the explorer opens")
     .argument('<csv>', 'path to the CSV file')
     .option('-p, --prompt <goal>', 'also create (or refresh) a lens for this goal')
     .option('--no-serve', "import (and score), then exit without opening the explorer"),

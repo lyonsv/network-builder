@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Store } from '../src/db/store';
 import { inputHash } from '../src/db/hash';
 import { stablePortFor } from '../src/web/http-common';
-import { startExplorerServer, type AhoyCheckFn, type AhoyProposalFn, type DossierFn, type ExplorerServer, type OrgInferFn, type OrgResearchFn, type ScoreFn } from '../src/web/explorer-server';
+import { startExplorerServer, type AhoyCheckFn, type AhoyProposalFn, type DossierFn, type EnrichFn, type ExplorerServer, type OrgInferFn, type OrgResearchFn, type ScoreFn } from '../src/web/explorer-server';
 import { normalizeOrgResearch } from '../src/llm/org-research';
-import type { DossierRecord, ExplorerEvent, LensScore, Person } from '../src/types';
+import type { DossierRecord, ExplorerEvent, LensScore, Person, Profile } from '../src/types';
 
 const TEMPLATE = '<!doctype html><title>__NB_TITLE__</title><script id="nb-data" type="application/json">__NB_DATA__</script>';
 
@@ -77,7 +77,7 @@ afterEach(async () => {
   dir = '';
 });
 
-async function setup(o: { dossierFn?: DossierFn; scoreFn?: ScoreFn; ahoyCheckFn?: AhoyCheckFn; ahoyProposalFn?: AhoyProposalFn; orgInferFn?: OrgInferFn; orgResearchFn?: OrgResearchFn; backoffMs?: number[]; concurrency?: { light: number; deep: number }; heartbeatMs?: number; rerankTop?: number } = {}) {
+async function setup(o: { dossierFn?: DossierFn; scoreFn?: ScoreFn; enrichFn?: EnrichFn; ahoyCheckFn?: AhoyCheckFn; ahoyProposalFn?: AhoyProposalFn; orgInferFn?: OrgInferFn; orgResearchFn?: OrgResearchFn; backoffMs?: number[]; concurrency?: { light: number; deep: number }; heartbeatMs?: number; rerankTop?: number } = {}) {
   dir = mkdtempSync(path.join(os.tmpdir(), 'nb-explorer-'));
   store = Store.open(path.join(dir, 'network.db'));
   store.upsertPeople(
@@ -94,6 +94,7 @@ async function setup(o: { dossierFn?: DossierFn; scoreFn?: ScoreFn; ahoyCheckFn?
     htmlTemplate: TEMPLATE,
     dossierFn: o.dossierFn ?? (async (p, { depth }) => okDossier(p.id, depth)),
     scoreFn: o.scoreFn,
+    enrichFn: o.enrichFn,
     ahoyCheckFn: o.ahoyCheckFn,
     ahoyProposalFn: o.ahoyProposalFn,
     orgInferFn: o.orgInferFn,
@@ -1151,5 +1152,114 @@ describe('accounts + Chrome extension API', () => {
     expect((await req('POST', `${base}/api/accounts/${id}/org/resume`, { token, body: {} })).json.resumed).toBe(true);
     await until(() => lastQueue()?.orgJob === null);
     expect(calls).toEqual(['press', 'press', 'press']);
+  });
+});
+
+describe('connections import', () => {
+  const csv = readFileSync(path.join(__dirname, 'fixtures/linkedin-connections.csv'), 'utf8');
+  // Jane Doe, John Smith, Ada Lovelace, Grace Hopper; Jane's duplicate row is skipped
+
+  it('dry-runs, then merges without removing anyone', async () => {
+    const { base, token } = await setup();
+    const dry = await req('POST', `${base}/api/import`, { token, body: { text: csv, filename: 'Connections.csv', dryRun: true } });
+    expect(dry.status).toBe(200);
+    expect(dry.json).toMatchObject({ dryRun: true, added: 4, updated: 0, removed: 3, skipped: 1, current: 3, total: 7 });
+    expect(store!.stats().people).toBe(3); // nothing written
+
+    const done = await req('POST', `${base}/api/import`, { token, body: { text: csv, filename: 'Connections.csv', replace: false } });
+    expect(done.status).toBe(200);
+    expect(done.json).toMatchObject({ dryRun: false, added: 4, updated: 0, removed: 0, skipped: 1, total: 7, unprofiled: 7 });
+    expect(store!.stats().people).toBe(7);
+    expect(store!.peopleIds()).toEqual(expect.arrayContaining(['aaa', 'bbb', 'ccc']));
+    expect(store!.getMeta('ext_token')).toBeUndefined();
+  });
+
+  it('replaces the network, keeps paid artifacts and reports removals', async () => {
+    const { base, token } = await setup();
+    const lens = store!.createLens({ goal: 'angels', rankModel: 'haiku', rerankModel: '', rerankTop: 0 });
+    store!.setLensScores([{ lensId: lens.id, personId: 'aaa', score: 90, reason: 'kept', basis: 'headline', model: 'haiku', inputHash: 'x', scoredAt: new Date().toISOString() }]);
+    store!.addDossier(okDossier('aaa', 'deep'));
+
+    const done = await req('POST', `${base}/api/import`, { token, body: { text: csv, filename: 'Connections.csv', replace: true } });
+    expect(done.status).toBe(200);
+    expect(done.json).toMatchObject({ added: 4, removed: 3, total: 4 });
+    expect(store!.stats().people).toBe(4);
+    expect(store!.peopleIds()).not.toContain('aaa');
+    // paid artifacts survive (invisible while the person is gone; back if they return)
+    expect(store!.db.prepare("SELECT COUNT(*) AS n FROM dossiers WHERE person_id = 'aaa'").get()).toMatchObject({ n: 1 });
+    expect(store!.db.prepare("SELECT COUNT(*) AS n FROM lens_scores WHERE person_id = 'aaa'").get()).toMatchObject({ n: 1 });
+
+    const st = await req('GET', `${base}/api/state`, { token });
+    expect(st.json.people.map((p: any) => p.fullName).sort()).toEqual(['Ada Lovelace', 'Grace Hopper', 'Jane Doe', 'John Smith']);
+    expect(st.json.lenses.find((l: any) => l.id === lens.id).scored).toBe(0); // the only score was for a removed person
+  });
+
+  it('rejects a ZIP, an empty file and a file with no people', async () => {
+    const { base, token } = await setup();
+    const zip = await req('POST', `${base}/api/import`, { token, body: { text: 'PK\u0003\u0004rest', filename: 'export.zip', dryRun: true } });
+    expect(zip.status).toBe(400);
+    expect(zip.json.error).toMatch(/ZIP archive/);
+    const empty = await req('POST', `${base}/api/import`, { token, body: { text: '   ', filename: 'x.csv', dryRun: true } });
+    expect(empty.status).toBe(400);
+    const none = await req('POST', `${base}/api/import`, { token, body: { text: 'a,b\n1,2\n', filename: 'x.csv', dryRun: true } });
+    expect(none.status).toBe(400);
+    expect(none.json.error).toMatch(/No people found/);
+  });
+
+  it('is refused while a lens is being scored', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { base, token } = await setup({ scoreFn: async () => { await gate; return []; } });
+    expect((await req('POST', `${base}/api/lenses`, { token, body: { goal: 'angels', rerankTop: 0 } })).status).toBe(200);
+    const busy = await req('POST', `${base}/api/import`, { token, body: { text: csv, filename: 'Connections.csv', replace: true } });
+    expect(busy.status).toBe(409);
+    release();
+    await until(() => !server!.state().queue.lensJob);
+  });
+});
+
+describe('headline profiling', () => {
+  const profile = (): Profile => ({
+    company: 'Acme', role: 'Partner', seniority: 'partner', function: 'investing',
+    industry: 'venture capital', tags: ['investor'], region: '',
+  });
+  const fakeEnrich: EnrichFn = async (people, opts) => {
+    const out = [];
+    for (const p of people) {
+      opts.costs.add('enrich', 0.001);
+      await opts.cache.set('test:' + p.id, profile(), p.id);
+      out.push({ ...p, profile: profile() });
+    }
+    opts.hooks?.onBatchDone?.({ batchIndex: 0, totalBatches: 1, size: people.length, costUsd: 0.003, fromCache: false });
+    return out;
+  };
+
+  it('reads headlines in the background and reloads the people', async () => {
+    const { base, token, events } = await setup({ enrichFn: fakeEnrich });
+    const started = await req('POST', `${base}/api/enrich`, { token, body: {} });
+    expect(started.status).toBe(200);
+    expect(started.json.total).toBe(3);
+    await until(() => !server!.state().queue.enrichJob);
+    const st = await req('GET', `${base}/api/state`, { token });
+    expect(st.json.people.every((p: any) => p.profile && p.profile.company === 'Acme')).toBe(true);
+    expect(st.json.costs.enrich).toBeGreaterThan(0);
+    expect(events.some((e) => e.type === 'reload')).toBe(true);
+    // nothing left to read
+    expect((await req('POST', `${base}/api/enrich`, { token, body: {} })).status).toBe(400);
+  });
+
+  it('does not score a lens while headlines are being read', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const gated: EnrichFn = async (people) => {
+      await gate;
+      return people;
+    };
+    const { base, token } = await setup({ enrichFn: gated });
+    expect((await req('POST', `${base}/api/enrich`, { token, body: {} })).status).toBe(200);
+    const lens = await req('POST', `${base}/api/lenses`, { token, body: { goal: 'angels', rerankTop: 0 } });
+    expect(lens.status).toBe(409);
+    release();
+    await until(() => !server!.state().queue.enrichJob);
   });
 });

@@ -273,9 +273,9 @@ export function checklist(s: SetupState): ChecklistItem[] {
       id: 'people',
       label: s.people ? `${s.people.toLocaleString('en')} connections imported` : 'Your LinkedIn connections imported',
       done: s.people > 0,
-      todo: s.chrome.exporter
-        ? `Export them: open ${CONNECTIONS_URL}, click the exporter → Start export, then \`network-builder setup\` imports the file.`
-        : 'Add the connections exporter to Chrome and export them: run `network-builder setup`.',
+      todo:
+        `Get your connections: LinkedIn → Settings → Data privacy → Get a copy of your data → Connections, ` +
+        'or use the Chrome connections exporter; then run `network-builder import ~/Downloads/Connections.csv`.',
     },
     {
       id: 'ahoy',

@@ -19,7 +19,10 @@ import {
   type OrgResearchData, type OrgResearchKnown, type OrgResearchPassId,
 } from '../llm/org-research';
 import { sameName } from '../accounts/identity';
-import { withLedger } from '../db/store';
+import { dbProfileCache, withLedger } from '../db/store';
+import { parsePeopleCsv } from '../io/csv';
+import { enrichProfiles } from '../llm/enrich';
+import { DEFAULTS } from '../types';
 import type {
   CostTracker,
   CrmMatch,
@@ -62,6 +65,7 @@ import { listFilters, parseFunctionFacets, parseListCard, parsePeopleHeader, typ
 
 export type DossierFn = typeof buildDossier;
 export type ScoreFn = typeof scoreLens;
+export type EnrichFn = typeof enrichProfiles;
 export type AhoyCheckFn = typeof checkAhoy;
 export type AhoyProposalFn = typeof sendAhoyProposal;
 export type OrgInferFn = typeof runOrgInference;
@@ -82,6 +86,8 @@ export interface ExplorerServerOptions {
   concurrency?: { light: number; deep: number };
   dossierFn?: DossierFn;
   scoreFn?: ScoreFn;
+  /** headline profiling hook (tests); default enrichProfiles (Haiku) */
+  enrichFn?: EnrichFn;
   /** Ahoy hooks (tests) */
   ahoyCheckFn?: AhoyCheckFn;
   ahoyProposalFn?: AhoyProposalFn;
@@ -128,6 +134,12 @@ const LENS_ID = /^[a-z0-9-]{1,80}$/;
 /** list walks from the extension: rows per POST /ext/capture-list, rows per run (the extension caps runs at 500) */
 export const LIST_ROWS_PER_REQUEST = 100;
 export const LIST_ROWS_PER_RUN = 1000;
+/** POST /api/import takes a real Connections.csv (10k rows ≈ 2 MB), not the 1 MB API default */
+export const IMPORT_MAX_BODY = 32 * 1024 * 1024;
+/** a runaway file must not lock the explorer; real exports are far below this */
+const IMPORT_MAX_PEOPLE = 100_000;
+const ZIP_SIGNATURE = 'PK\u0003\u0004';
+const ZIP_EMPTY_SIGNATURE = 'PK\u0005\u0006';
 
 const stripPrompt = ({ prompt: _p, ...l }: SavedList & { prompt?: string | null }): SavedList => l;
 
@@ -153,6 +165,7 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
   const costs = opts.costs ?? withLedger(createCostTracker(), store);
   const dossierFn = opts.dossierFn ?? buildDossier;
   const scoreFn = opts.scoreFn ?? scoreLens;
+  const enrichFn = opts.enrichFn ?? enrichProfiles;
   const conc = { light: Math.max(1, opts.concurrency?.light ?? 1), deep: Math.max(1, opts.concurrency?.deep ?? 2) };
   const backoff = opts.backoffMs ?? [60_000, 120_000, 300_000, 600_000];
   const lightModel = opts.lightModel ?? 'haiku';
@@ -221,6 +234,10 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
   let orgJob: JobQueueState['orgJob'] = null;
   let orgPromise: Promise<void> | null = null;
   let orgController: AbortController | null = null;
+  // ---- headline profiling (cheap Haiku pass; one at a time) ----
+  let enrichJob: JobQueueState['enrichJob'] = null;
+  let enrichPromise: Promise<void> | null = null;
+  let enrichController: AbortController | null = null;
 
   const queueState = (): JobQueueState => ({
     queued: queued.map(({ id, depth }) => ({ id, depth })),
@@ -230,6 +247,7 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
     lensJob: lensJob ? { ...lensJob } : null,
     ahoyJob: ahoyJob ? { ...ahoyJob } : null,
     orgJob: orgJob ? { ...orgJob } : null,
+    enrichJob: enrichJob ? { ...enrichJob } : null,
     seq,
   });
   const bump = () => {
@@ -492,6 +510,7 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
 
   const startLensJob = (lens: Lens, targetIds: string[]) => {
     if (lensPromise) throw new HttpError(409, 'a lens is already being scored — wait for it to finish');
+    if (enrichPromise) throw new HttpError(409, 'headlines are being read — wait for that to finish before scoring');
     if (!store.acquireLensLock(lens.id)) {
       throw new HttpError(409, `“${lens.goal}” is being scored by another network-builder process — try again when it finishes`);
     }
@@ -562,6 +581,7 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
               throw new HttpError(400, '`rerankTop` must be an integer 0–1000');
             })();
     if (lensPromise) throw new HttpError(409, 'a lens is already being scored — wait for it to finish');
+    if (enrichPromise) throw new HttpError(409, 'headlines are being read — wait for that to finish before scoring');
     const existing = findLensByGoal(goal);
     const lens = existing ?? store.createLens({ goal, rankModel: lensModel, rerankModel: rerankTop > 0 ? opts.researchModel : '', rerankTop });
     const ids = existing ? store.staleOrUnscored(lens.id) : [...people.keys()];
@@ -731,6 +751,145 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
         `Sent ${plan.proposals.length} proposal${plan.proposals.length > 1 ? 's' : ''} to Ahoy${lens ? ` for “${lens.goal}”` : ''} — approve ${plan.proposals.length > 1 ? 'them' : 'it'} in Ahoy: ${urls.join(' ')}` });
     });
     return { proposals: plan.proposals.length, summary: plan.summary, skipped: plan.skipped.length, queue: queueState() };
+  };
+
+  // ---- connections import (CSV chosen in the explorer) ----
+  /** one paid job at a time: replacing people under a running lens / Ahoy / headline pass would move data under it */
+  const importBusy = () => {
+    if (closing) throw new HttpError(503, 'Network Builder is shutting down');
+    if (lensPromise) throw new HttpError(409, 'a lens is being scored — wait for it to finish before importing');
+    if (ahoyPromise) throw new HttpError(409, 'an Ahoy check or send is running — wait for it to finish before importing');
+    if (enrichPromise) throw new HttpError(409, 'headlines are being read — wait for that to finish before importing');
+    if (running.size || queued.length) {
+      throw new HttpError(409, 'web profiles are queued or running — wait for them to finish (or cancel them) before importing');
+    }
+  };
+
+  const parseImportBody = (body: Record<string, unknown>) => {
+    const text = typeof body.text === 'string' ? body.text : '';
+    if (!text.trim()) throw new HttpError(400, 'that file is empty');
+    if (text.startsWith(ZIP_SIGNATURE) || text.startsWith(ZIP_EMPTY_SIGNATURE)) {
+      throw new HttpError(400, 'That is a ZIP archive. Unzip it and choose Connections.csv — only that file is imported.');
+    }
+    const filename = (typeof body.filename === 'string' ? path.basename(body.filename) : 'Connections.csv').slice(0, 200) || 'Connections.csv';
+    const result = parsePeopleCsv(text);
+    if (!result.people.length) {
+      const why = result.warnings.length
+        ? result.warnings.join(' ')
+        : 'Expected columns like First Name, Last Name, URL, Company, Position, Connected On.';
+      throw new HttpError(400, `No people found in that file. ${why}`);
+    }
+    if (result.people.length > IMPORT_MAX_PEOPLE) {
+      throw new HttpError(400, `That file has ${result.people.length.toLocaleString()} people — the limit is ${IMPORT_MAX_PEOPLE.toLocaleString()}.`);
+    }
+    return { filename, result };
+  };
+
+  const unprofiledCount = () => {
+    let n = 0;
+    for (const p of people.values()) if (!p.profile) n++;
+    return n;
+  };
+
+  const importPeople = (body: Record<string, unknown>) => {
+    importBusy();
+    const { filename, result } = parseImportBody(body);
+    const before = new Set(store.peopleIds());
+    const next = new Set(result.people.map((p) => p.id));
+    const added = result.people.filter((p) => !before.has(p.id)).length;
+    const updated = result.people.length - added;
+    const removed = [...before].filter((id) => !next.has(id)).length;
+    const replace = body.replace === true;
+    const summary = {
+      added,
+      updated,
+      removed,
+      skipped: result.skipped,
+      current: before.size,
+      total: replace ? result.people.length : before.size + added,
+      warnings: result.warnings,
+    };
+    if (body.dryRun === true) return { dryRun: true, ...summary };
+
+    const removedNow = replace ? store.replacePeople(result.people, filename).removed : 0;
+    if (!replace) store.upsertPeople(result.people, filename);
+    reloadPeople();
+    emit({ type: 'lenses', lenses: store.listLenses() });
+    emit({ type: 'accounts', accounts: accountList() });
+    emit({ type: 'reload', reason: `imported ${result.people.length.toLocaleString()} connections from ${filename}` });
+    emitQueue(true);
+    return { dryRun: false, ...summary, removed: removedNow, total: store.stats().people, unprofiled: unprofiledCount() };
+  };
+
+  // ---- headline profiling (explicit, cheap Haiku pass) ----
+  const startEnrich = (ids?: string[]) => {
+    if (closing) throw new HttpError(503, 'Network Builder is shutting down');
+    if (enrichPromise) throw new HttpError(409, 'headlines are already being read — wait for that to finish');
+    if (lensPromise) throw new HttpError(409, 'a lens is being scored — wait for it to finish before reading headlines');
+    const wanted = ids ? ids.map((id) => people.get(id)).filter((p): p is ExplorerPerson => Boolean(p)) : [...people.values()];
+    const targets = wanted.filter((p) => !p.profile);
+    if (!targets.length) {
+      throw new HttpError(400, ids ? 'everyone in `ids` already has a parsed profile' : 'everyone already has a parsed profile');
+    }
+    const before = costs.byStage().enrich;
+    const jobController = new AbortController();
+    enrichController = jobController;
+    enrichJob = { done: 0, total: targets.length, failed: 0, costUsd: 0 };
+    emitQueue();
+    const progress = (done: number, failed: number) => {
+      enrichJob = {
+        done: Math.min(done, targets.length),
+        total: targets.length,
+        failed,
+        costUsd: Math.max(0, costs.byStage().enrich - before),
+      };
+      emitQueue();
+    };
+    enrichPromise = (async () => {
+      let done = 0;
+      let failed = 0;
+      try {
+        await enrichFn(targets, {
+          batchSize: DEFAULTS.enrichBatchSize,
+          concurrency: DEFAULTS.enrichConcurrency,
+          model: DEFAULTS.enrichModel,
+          cache: dbProfileCache(store, DEFAULTS.enrichModel),
+          costs,
+          signal: jobController.signal,
+          hooks: {
+            onBatchDone: (info) => {
+              done += info.size;
+              progress(done, failed);
+            },
+            onBatchError: (info, e) => {
+              failed += info.size;
+              progress(done, failed);
+              emit({ type: 'notice', level: 'warn', message: `Could not read ${info.size} headline${info.size === 1 ? '' : 's'}: ${e.message}` });
+            },
+          },
+        });
+      } catch (e) {
+        if (!(isAbortError(e) || jobController.signal.aborted)) {
+          emit({ type: 'notice', level: 'error', message: `Reading headlines failed: ${(e as Error)?.message ?? e}` });
+        }
+      } finally {
+        enrichJob = null;
+        enrichPromise = null;
+        enrichController = null;
+        if (!controller.signal.aborted) {
+          reloadPeople();
+          emit({ type: 'reload', reason: 'headline profiles were read' });
+          emitQueue(true);
+        }
+      }
+    })();
+    return { total: targets.length, queue: queueState() };
+  };
+
+  const cancelEnrich = () => {
+    if (!enrichPromise || !enrichController) return { cancelled: false, queue: queueState() };
+    enrichController.abort();
+    return { cancelled: true, queue: queueState() };
   };
 
   // ---- lists (global, in the store) ----
@@ -1609,6 +1768,7 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
     const route = `${method} ${routePath}`;
     const known = [
       'GET /', 'GET /api/state', 'GET /api/events',
+      'POST /api/import', 'POST /api/enrich', 'POST /api/enrich/cancel',
       'POST /api/dossiers', 'POST /api/dossiers/cancel', 'POST /api/dossiers/resume',
       'POST /api/lenses', 'POST /api/lenses/:id/refresh', 'PUT /api/lenses/:id', 'DELETE /api/lenses/:id',
       'GET /api/lists', 'PUT /api/lists/:id', 'DELETE /api/lists/:id',
@@ -1641,6 +1801,15 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
       }
       case 'GET /api/state':
         return sendJson(res, 200, state(true));
+      case 'POST /api/import':
+        return sendJson(res, 200, importPeople(await readJsonBody(req, IMPORT_MAX_BODY)));
+      case 'POST /api/enrich': {
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, startEnrich(parseIds(body.ids, false)));
+      }
+      case 'POST /api/enrich/cancel':
+        await readJsonBody(req);
+        return sendJson(res, 200, cancelEnrich());
       case 'POST /api/dossiers': {
         const body = await readJsonBody(req);
         if (closing) throw new HttpError(503, 'server is shutting down');
@@ -1790,7 +1959,14 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
       cancelDossiers();
       if (pauseTimer) clearTimeout(pauseTimer);
       controller.abort();
-      await Promise.allSettled([...inflight, ...(lensPromise ? [lensPromise] : []), ...(ahoyPromise ? [ahoyPromise] : []), ...(orgPromise ? [orgPromise] : [])]);
+      enrichController?.abort();
+      await Promise.allSettled([
+        ...inflight,
+        ...(lensPromise ? [lensPromise] : []),
+        ...(ahoyPromise ? [ahoyPromise] : []),
+        ...(orgPromise ? [orgPromise] : []),
+        ...(enrichPromise ? [enrichPromise] : []),
+      ]);
       let snap = '';
       try {
         snap = await snapshot();

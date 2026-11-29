@@ -7,6 +7,7 @@ import { promptForCsv } from './interactive';
 import { formatUsd } from './ui';
 
 export const EXPORTER_URL = 'https://github.com/lyonsv/chrome-linkedin-connections-exporter';
+export const LINKEDIN_EXPORT_URL = 'https://www.linkedin.com/mypreferences/d/download-my-data';
 /** measured: headline profiles ≈ $0.39 per 2,075 people */
 const PROFILE_USD_PER_PERSON = 0.0002;
 
@@ -70,14 +71,15 @@ async function ensureClaude(): Promise<boolean> {
 function howToGetConnections(): void {
   p.note(
     [
-      `${pc.bold('Option A — Chrome extension (minutes, includes connection dates)')}`,
+      `${pc.bold("Option A — LinkedIn's own export (Connections.csv)")}`,
+      `  ${pc.cyan(LINKEDIN_EXPORT_URL)}`,
+      '  LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',
+      '  LinkedIn emails you an archive; unzip it and import only Connections.csv.',
+      '',
+      `${pc.bold('Option B — Chrome extension (faster)')}`,
       `  ${pc.cyan(EXPORTER_URL)}`,
       '  Load it unpacked (chrome://extensions → Developer mode → Load unpacked), open your',
       '  LinkedIn connections page, click the extension → Start export. Saves a CSV to Downloads.',
-      '',
-      `${pc.bold("Option B — LinkedIn's own export (arrives by email, includes company)")}`,
-      '  LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',
-      '  Unzip it and use Connections.csv.',
       '',
       `${pc.bold('Option C — any CSV')} with name and title columns (e.g. a lead list) also works.`,
     ].join('\n'),
@@ -91,7 +93,7 @@ async function pickCsv(): Promise<{ path: string; count: number } | undefined> {
       await p.select({
         message: 'Import your LinkedIn connections',
         options: [
-          { value: 'have', label: 'I have a CSV', hint: 'pick from ~/Downloads or enter a path' },
+          { value: 'have', label: 'I have a CSV', hint: "Connections.csv or the exporter's CSV" },
           { value: 'how', label: 'How do I get one?' },
           { value: 'exit', label: 'Exit' },
         ],
@@ -106,7 +108,9 @@ async function pickCsv(): Promise<{ path: string; count: number } | undefined> {
     try {
       const { result } = await readPeopleCsv(file);
       if (!result.people.length) {
-        p.log.error('No people found in that file. It needs a name column (Name, or First Name + Last Name) and ideally a title.');
+        p.log.error(
+          "No people found in that file. LinkedIn's Connections.csv has First Name, Last Name, URL, Email Address, Company, Position, Connected On; the Chrome exporter's CSV works too.",
+        );
         continue;
       }
       for (const w of result.warnings.slice(0, 2)) p.log.warn(w);

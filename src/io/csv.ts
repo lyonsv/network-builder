@@ -18,8 +18,19 @@ const FIELD_ORDER: CanonicalField[] = [
   'firstName', 'lastName', 'fullName', 'title', 'company', 'url', 'email', 'connectedOn',
 ];
 
+/** The seven columns of LinkedIn's own Connections.csv — the only file the app needs from a data export. */
+export const LINKEDIN_CONNECTIONS_HEADERS = [
+  'First Name', 'Last Name', 'URL', 'Email Address', 'Company', 'Position', 'Connected On',
+] as const;
+
 function normHeader(h: string): string {
   return h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** Which of LinkedIn's seven columns are absent (empty when this is the canonical Connections.csv). */
+export function missingLinkedInConnectionHeaders(headers: string[]): string[] {
+  const have = new Set(headers.map((h) => normHeader(h ?? '')));
+  return LINKEDIN_CONNECTIONS_HEADERS.filter((h) => !have.has(normHeader(h)));
 }
 
 export function mapColumns(headers: string[]): ColumnMap {
@@ -81,6 +92,9 @@ export function normalizeDate(raw: string): string {
   }
   m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
   if (m) return ymd(+m[3]!, +m[1]!, +m[2]!) ?? s;
+  // Dotted dates are unambiguous (day first), unlike "04/11/2026".
+  m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
+  if (m) return ymd(+m[3]!, +m[2]!, +m[1]!) ?? s;
   // Bare "2024" / "2024-01": keep as-is rather than inventing a day (Date.parse reads them as UTC midnight).
   if (/^\d{4}(?:[-/]\d{1,2})?$/.test(s)) return s;
   const t = Date.parse(s);
@@ -116,6 +130,15 @@ export function parsePeopleCsv(text: string): ParseResult {
   const headers = (rows[headerRow] ?? []).map((h) => (h ?? '').trim());
   const columnMap = mapColumns(headers);
 
+  const missingLinkedIn = missingLinkedInConnectionHeaders(headers);
+  // Four or more of the seven columns means this is almost certainly a Connections.csv with a renamed/dropped
+  // column — say exactly what is missing instead of only warning about a missing name/title.
+  if (missingLinkedIn.length && LINKEDIN_CONNECTIONS_HEADERS.length - missingLinkedIn.length >= 4) {
+    warnings.push(
+      `This looks like LinkedIn's Connections.csv but is missing: ${missingLinkedIn.join(', ')}. ` +
+        `Expected: ${LINKEDIN_CONNECTIONS_HEADERS.join(', ')}.`,
+    );
+  }
   if (!columnMap.fullName && !columnMap.firstName && !columnMap.url) {
     warnings.push(`Could not find a name or URL column in headers: ${headers.join(', ')}`);
   }
@@ -186,7 +209,21 @@ export function parsePeopleCsv(text: string): ParseResult {
   return { people, headerRow, columnMap, skipped, warnings };
 }
 
+/** ZIP local-file / empty-archive / spanned markers; we never read archives, only Connections.csv. */
+function looksLikeZip(buf: Buffer): boolean {
+  return (
+    buf.length >= 4 &&
+    buf[0] === 0x50 &&
+    buf[1] === 0x4b &&
+    ((buf[2] === 0x03 && buf[3] === 0x04) || (buf[2] === 0x05 && buf[3] === 0x06) || (buf[2] === 0x07 && buf[3] === 0x08))
+  );
+}
+
 export async function readPeopleCsv(filePath: string): Promise<{ text: string; result: ParseResult }> {
-  const text = await readFile(filePath, 'utf8');
+  const buf = await readFile(filePath);
+  if (looksLikeZip(buf)) {
+    throw new Error('That is a ZIP archive. Unzip it and choose Connections.csv — only that file is imported.');
+  }
+  const text = buf.toString('utf8');
   return { text, result: parsePeopleCsv(text) };
 }

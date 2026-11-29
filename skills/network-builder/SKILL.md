@@ -120,9 +120,14 @@ the app, or an account plan for the top companies (`network_create_account` + `n
 - **Account-based campaign for one company:** `network_get_account` → plan → save it to the brief with
   `network_update_account` (`brief_mode: "append"`) after asking.
 - **Export:** `network_export` with preset `crm`, `full` or `ahoy` (CSVs in `~/.network-builder/outputs`).
-- **Refresh connections:** they export again with the Chrome exporter; then
-  `network-builder import ~/Downloads/linkedin-connections-<date>.csv --no-serve 2>&1 | tail -15`, and
-  `network-builder lens rescore <lens> --stale -y` for lenses they care about (cheap: only changed people).
+- **Refresh connections:** they download a fresh `Connections.csv` from LinkedIn (Settings → Data privacy → Get a copy
+  of your data → Connections) or run the Chrome connections exporter again. Easiest: in the explorer click
+  **⇪ Import** (or **⋯ View → Import / re-import connections…**), choose the file, and confirm — re-import replaces
+  the network by default and keeps profiles, lens scores, pins, lists and CRM matches. From the terminal:
+  `network-builder import ~/Downloads/Connections.csv --no-serve 2>&1 | tail -15` (use the exporter's filename instead
+  if that's the one), then `network-builder lens rescore <lens> --stale -y` for lenses they care about (cheap: only
+  changed people). In the explorer, **Read N headlines** on the import result (or the clickable "profiled X/Y" stat)
+  runs the cheap Haiku pass for people without parsed profiles — it never starts on its own.
 
 ## Setup (not installed, or something's broken)
 

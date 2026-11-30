@@ -71,17 +71,19 @@ async function ensureClaude(): Promise<boolean> {
 function howToGetConnections(): void {
   p.note(
     [
-      `${pc.bold("Option A — LinkedIn's own export (Connections.csv)")}`,
-      `  ${pc.cyan(LINKEDIN_EXPORT_URL)}`,
-      '  LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',
-      '  LinkedIn emails you an archive; unzip it and import only Connections.csv.',
+      'Two routes, same result: a CSV in Downloads that this imports.',
       '',
-      `${pc.bold('Option B — Chrome extension (faster)')}`,
+      `${pc.bold('Chrome exporter')}`,
       `  ${pc.cyan(EXPORTER_URL)}`,
       '  Load it unpacked (chrome://extensions → Developer mode → Load unpacked), open your',
       '  LinkedIn connections page, click the extension → Start export. Saves a CSV to Downloads.',
       '',
-      `${pc.bold('Option C — any CSV')} with name and title columns (e.g. a lead list) also works.`,
+      `${pc.bold("LinkedIn's own export (Connections.csv)")}`,
+      `  ${pc.cyan(LINKEDIN_EXPORT_URL)}`,
+      '  LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',
+      '  LinkedIn emails you an archive; unzip it and import only Connections.csv.',
+      '',
+      `${pc.bold('Any CSV')} with name and title columns (e.g. a lead list) also works.`,
     ].join('\n'),
     'Getting your connections',
   );

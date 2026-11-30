@@ -20,7 +20,7 @@ a reason. You trim the list, and Claude turns it into companies, contacts and de
 ## Get started (Mac, about 15 minutes)
 
 **You need:** a Mac, a Claude Pro or Max plan, and your Ahoy login. No API key, nothing to buy. (Google Chrome is only
-needed for the optional connections exporter and profile-capture extension.)
+needed for the Chrome connections exporter and profile-capture extension.)
 AI work counts against your Claude plan (importing 2,000 connections uses about $0.40 worth). Your data stays on your
 Mac, in `~/.network-builder`.
 
@@ -39,22 +39,22 @@ Mac, in `~/.network-builder`.
 
 ### Step 2: Get your connections
 
-You only need one CSV of people: **`Connections.csv`** from LinkedIn's data export, or the CSV the **Chrome
-connections exporter** saves. Either works; nothing else in LinkedIn's archive is imported.
+Two routes, same result: a CSV of people that Terminal imports. At **"How do you want to get your connections?"**
+press **Enter** for the **Chrome exporter**, or choose **LinkedIn's own export** — neither is required.
 
-1. At **"How do you want to get your connections?"** press **Enter** (LinkedIn's own export). LinkedIn's **Get a copy of
-   your data** page opens.
-2. Choose **Want something in particular?**, tick **Connections**, then click **Request archive**.
-3. LinkedIn emails you when it's ready — usually 10 minutes, sometimes up to a day. Download the file and unzip it; you
-   only need `Connections.csv`. Terminal watches Downloads, asks **"Import them now?"**, and imports it in a minute or two
-   when you press **Enter**.
-4. Prefer the **Chrome extension** (faster: it scrolls your Connections page and saves a CSV in a couple of minutes)?
-   Choose that option instead; setup adds the exporter to Chrome and waits for its CSV. Already have either file? Choose
-   **"I already have the file"**, or drag it into Terminal.
+- **Chrome exporter (Enter).** Setup adds it to Chrome and opens your Connections page. Click the **🧩 puzzle piece** in
+  Chrome's toolbar → **LinkedIn Connections Exporter** → **Start export**, and keep that tab in front while it scrolls
+  (about a minute per 500 connections). A CSV downloads, and Terminal imports it when you press **Enter**.
+- **LinkedIn's own export.** Choose that option instead. On the **Get a copy of your data** page, choose **Want something
+  in particular?**, tick **Connections**, then click **Request archive**. LinkedIn emails you when it's ready — usually
+  10 minutes, sometimes up to a day. Download the file and unzip it; you only need `Connections.csv`. Terminal watches
+  Downloads and imports it when you press **Enter**.
 
-<sub>LinkedIn took longer than 30 minutes? Run the install line again (or **File → Import LinkedIn Connections CSV…**,
-⌘O) when the file is in Downloads; setup picks up where it left off. LinkedIn has to be in English for the column
-headers to match.</sub>
+Already have either file? Choose **"I already have the file"**, or drag it into Terminal.
+
+<sub>Chrome paused around 1,900? Choose "Pause 60s & retry". A LinkedIn security check? Stop and try tomorrow. LinkedIn
+took longer than 30 minutes? Run the install line again (or **File → Import LinkedIn Connections CSV…**, ⌘O) when the
+file is in Downloads; setup picks up where it left off. LinkedIn has to be in English for the column headers to match.</sub>
 
 Already have the CSV and the explorer open? Click **⇪ Import** in its header (or **⋯ View → Import / re-import
 connections…**) and choose the file — no terminal needed.

@@ -26,7 +26,7 @@ The command lives at `~/.local/bin/network-builder` (use the full path: this she
 
 ## 2. Get their connections (them)
 
-Two ways; both end with a CSV in Downloads. Use Chrome if they have it (faster); otherwise LinkedIn's own export.
+Two equal routes; both end with a CSV in Downloads and import the same way. Pick whichever suits them.
 
 **a. Chrome exporter (a couple of minutes).** Run this for them first (it copies the folder path and opens Chrome's
 Extensions page):

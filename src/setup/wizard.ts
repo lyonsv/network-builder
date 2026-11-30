@@ -493,10 +493,10 @@ async function stepConnections(s: SetupState, watchMinutes?: number): Promise<vo
   }
   const how = bail(
     await p.select({
-      message: 'How do you want to get your connections?',
+      message: 'How do you want to get your connections? (both routes import the same thing)',
       options: [
-        { value: 'linkedin', label: "LinkedIn's own export (Connections.csv)", hint: 'recommended · no extension · LinkedIn emails it, from 10 minutes to a day' },
-        { value: 'exporter', label: 'Chrome extension', hint: 'fast · saves a CSV from your Connections page' },
+        { value: 'exporter', label: 'Chrome extension', hint: 'saves a CSV from your Connections page' },
+        { value: 'linkedin', label: "LinkedIn's own export (Connections.csv)", hint: 'no extension · LinkedIn emails it, from 10 minutes to a day' },
         { value: 'file', label: 'I already have the file', hint: 'Connections.csv or the exporter’s CSV' },
         { value: 'skip', label: 'Skip for now' },
       ],
@@ -688,7 +688,7 @@ export async function runSetup(flags: SetupFlags): Promise<number> {
     for (const i of pending) say(`- ${i.todo}`);
     if (!s.chrome.exporter && s.people === 0) {
       say(
-        `- Faster with Chrome: load the connections exporter (printf '%s' "${s.chrome.exporterDir}" | pbcopy, open chrome://extensions, Developer mode → Load unpacked → ⌘⇧G → ⌘V → Enter → Select), then Start export on ${CONNECTIONS_URL}.`,
+        `- With Chrome: load the connections exporter (printf '%s' "${s.chrome.exporterDir}" | pbcopy, open chrome://extensions, Developer mode → Load unpacked → ⌘⇧G → ⌘V → Enter → Select), then Start export on ${CONNECTIONS_URL}.`,
       );
     }
     if (s.people === 0) {

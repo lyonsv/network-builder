@@ -5,7 +5,8 @@ Private, machine-specific context (if present) lives in the git-ignored `STATUS.
 
 ## What this is
 
-A local CLI + browser "explorer" that turns LinkedIn's `Connections.csv` into goal-scored lists ("lenses"), lets the user
+A local CLI + browser "explorer" that turns a LinkedIn connections CSV (LinkedIn's `Connections.csv` or the Chrome
+exporter's) into goal-scored lists ("lenses"), lets the user
 research chosen people on the web, curate lens membership, and export / send to a CRM (Ahoy). All AI runs through the
 **Claude Code CLI** (`claude -p`) on the user's own login — never an API key (`ANTHROPIC_API_KEY` is stripped from the
 child env). Data is one local SQLite file.

@@ -2,15 +2,14 @@
 
 ## Unreleased
 
-**LinkedIn's `Connections.csv` is the default source; the Chrome connections exporter still works.** No ZIP reader, no
-full archive.
+**LinkedIn's `Connections.csv` and the Chrome exporter's CSV are equal sources.** No ZIP reader, no full archive.
 
-- **Import LinkedIn's `Connections.csv`** (First Name, Last Name, URL, Email Address, Company, Position, Connected On):
-  setup, the first-run wizard, the desktop app (**File → Import LinkedIn Connections CSV…**, ⌘O) and
-  `network-builder import` all point at that one file. Only the columns in it are stored.
-- **The Chrome exporter's CSV is still supported**: same import path, and setup can still add the exporter to Chrome.
-  The connections step now offers **LinkedIn's own export** (recommended), **Chrome extension** (fast), or a file you
-  already have; the profile-capture extension for Accounts stays optional.
+- **Import either connections CSV** — LinkedIn's `Connections.csv` (First Name, Last Name, URL, Email Address, Company,
+  Position, Connected On) or the Chrome exporter's CSV. Setup, the first-run wizard, the desktop app
+  (**File → Import LinkedIn Connections CSV…**, ⌘O) and `network-builder import` accept both. Only the columns in the
+  file are stored.
+- **Both routes are offered equally**: setup lists **Chrome extension** and **LinkedIn's own export** side by side, plus
+  a file you already have or Skip; the profile-capture extension for Accounts stays optional.
 - A `.zip` picked by mistake gets a one-line "unzip it and choose `Connections.csv`" message instead of a parse error.
   The Downloads watcher finds `Connections.csv` (including `Connections (1).csv`) and the exporter's
   `linkedin-connections-*.csv`, including a CSV unzipped from an archive with an old timestamp.

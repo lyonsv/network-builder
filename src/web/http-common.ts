@@ -27,12 +27,13 @@ export function safeEqual(a: string, b: string): boolean {
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
 
-export async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+/** `maxBytes` lets a single route (the connections CSV upload) accept a larger body than the default. */
+export async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
     size += (c as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, 'body too large');
+    if (size > maxBytes) throw new HttpError(413, `body too large (max ${Math.round(maxBytes / (1024 * 1024))} MB)`);
     chunks.push(c as Buffer);
   }
   if (size === 0) return {};

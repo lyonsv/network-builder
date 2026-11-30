@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+**LinkedIn's `Connections.csv` and the Chrome exporter's CSV are equal sources.** No ZIP reader, no full archive.
+
+- **Import either connections CSV** — LinkedIn's `Connections.csv` (First Name, Last Name, URL, Email Address, Company,
+  Position, Connected On) or the Chrome exporter's CSV. Setup, the first-run wizard, the desktop app
+  (**File → Import LinkedIn Connections CSV…**, ⌘O) and `network-builder import` accept both. Only the columns in the
+  file are stored.
+- **Both routes are offered equally**: setup lists **Chrome extension** and **LinkedIn's own export** side by side, plus
+  a file you already have or Skip; the profile-capture extension for Accounts stays optional.
+- A `.zip` picked by mistake gets a one-line "unzip it and choose `Connections.csv`" message instead of a parse error.
+  The Downloads watcher finds `Connections.csv` (including `Connections (1).csv`) and the exporter's
+  `linkedin-connections-*.csv`, including a CSV unzipped from an archive with an old timestamp.
+- A `Connections.csv` missing a column now says which one; dotted `dd.mm.yyyy` dates are understood too.
+- **Import and re-import from the browser explorer.** The header's **⇪ Import** chip, **⋯ View → Import / re-import
+  connections…**, getting-started step 1 and the empty state all open one dialog: choose or drop `Connections.csv`, see
+  the exact new / updated / removed counts, then import. Re-import replaces the network by default (untick "Replace" to
+  add and update only). Profiles, lens scores, pins, lists and CRM matches already saved are kept for people missing
+  from the new file and come back if they reappear. A separate **Read N headlines…** action (also the clickable
+  "profiled X/Y" stat) runs the cheap Haiku pass — it never starts on its own.
+- README, `SETUP.md`, the Claude Code skill and the setup checklist describe the new flow.
+
 ## 0.6.0
 
 **A one-paste setup a newcomer can follow, and an Ahoy pipeline that Claude builds for a few dollars.** Shaped by new-user

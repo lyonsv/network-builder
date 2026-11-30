@@ -5,7 +5,8 @@ Private, machine-specific context (if present) lives in the git-ignored `STATUS.
 
 ## What this is
 
-A local CLI + browser "explorer" that turns a LinkedIn connections CSV into goal-scored lists ("lenses"), lets the user
+A local CLI + browser "explorer" that turns a LinkedIn connections CSV (LinkedIn's `Connections.csv` or the Chrome
+exporter's) into goal-scored lists ("lenses"), lets the user
 research chosen people on the web, curate lens membership, and export / send to a CRM (Ahoy). All AI runs through the
 **Claude Code CLI** (`claude -p`) on the user's own login — never an API key (`ANTHROPIC_API_KEY` is stripped from the
 child env). Data is one local SQLite file.
@@ -19,7 +20,7 @@ child env). Data is one local SQLite file.
 | `src/cli/` | `explore.ts` main flow, `setup.ts` first-run wizard, `db.ts` subcommands, `interactive.ts` CSV picker |
 | `src/db/` | `schema.ts` (append-only migrations via `PRAGMA user_version`), `store.ts` (all SQL), `hash.ts` (lens input hashes → staleness) |
 | `src/llm/` | `claude.ts` (subprocess runner, retries, `buildArgs`), `enrich.ts` (headline profiles), `dossier.ts` (light/deep web profiles), `lens.ts` (scoring rubric + Haiku pass + Sonnet rerank), `ahoy.ts` (Ahoy check / proposal plan / send), `org-infer.ts` (Haiku org classification + suggested reporting lines; no names sent), `org-research.ts` (web org research: evidence URL + quote required, no LinkedIn sources, DE queries, backoff/resume) |
-| `src/io/` | `csv.ts` (any CSV; LinkedIn exports incl. "Notes:" preamble), `explorer-export.ts` (CRM / full / Ahoy files — mirrored in the page) |
+| `src/io/` | `csv.ts` (any CSV; LinkedIn's `Connections.csv` incl. the "Notes:" preamble and a ZIP guard), `explorer-export.ts` (CRM / full / Ahoy files — mirrored in the page) |
 | `src/web/` | `explorer.html` (single-file vanilla UI, no deps), `explorer-server.ts` (node:http API + SSE), `http-common.ts` (security), `CONTRACT.md` (**the API/data-model spec — update it with every change**) |
 | `src/accounts/` | ABX accounts: `types.ts` (vocab), `classify.ts` (title → department/tier, no AI), `capture.ts` (parse extension captures; raw-text fallback), `list-capture.ts` (parse list-walk cards, header counts, "What they do"), `identity.ts` (URN/vanity, name matching), `ingest.ts` (capture → contact → account), `view.ts` (org chart, warm paths, gaps), `org.ts` (`buildOrgMap`: marketing scope, reporting tree, headcounts; pure, used by the page and MCP), `brief.ts` (the LLM markdown, incl. `orgMapMarkdown`) |
 | `src/db/accounts.ts` | `AccountsRepo` (`store.accounts`): accounts, captured contacts (+ history), membership |
@@ -27,7 +28,7 @@ child env). Data is one local SQLite file.
 | `extension/` | Chrome MV3 extension (plain JS, no build): `content.js` (profile button + panel + DOM reader on linkedin.com/in/*; list-walk panel on People tabs / people search), `list-reader.js` (pure DOM helpers for lists, tested with happy-dom against fictional fixtures), `background.js` (pairing, `/ext/*` client, offline queue for profiles), `popup.*` |
 | `desktop/` | macOS Electron shell (own pnpm root + lockfile, so CLI installs never pull Electron): `src/main.ts`, `scripts/build.mjs` (main + fully-bundled server `dist-server/bin.mjs`), `scripts/icon.mjs`, `scripts/install.mjs` (→ /Applications + Dock), `electron-builder.yml` (unsigned, ad-hoc) |
 | `install.sh` | Bootstrap (curl … \| bash): private Node in `~/.network-builder/runtime`, the CLI from the latest release's `network-builder.tgz`, the `~/.local/bin/network-builder` launcher (exports `NB_LAUNCHER`), then `exec network-builder setup`. Bash 3.2, no python/jq/git |
-| `src/setup/` | `network-builder setup`: `checks.ts` (read-only state + the checklist, shared by the wizard, `--agent` and `--status [--json]`), `wizard.ts` (clack wizard: Claude Code + login, MCP + skill, desktop app from `releases/download/v<version>/Network-Builder-mac-arm64.zip`, Chrome extensions with Load-unpacked detection via Chrome's Preferences, Downloads watcher incl. LinkedIn's zip, Ahoy). Test with `NB_ASSET_BASE=file://…`, `NB_APPS_DIR`, `NB_SKILLS_DIR`, `NETWORK_BUILDER_HOME`, `NB_SKIP="claude mcp skill app dock extensions open rc"` — never against real config |
+| `src/setup/` | `network-builder setup`: `checks.ts` (read-only state + the checklist, shared by the wizard, `--agent` and `--status [--json]`), `wizard.ts` (clack wizard: Claude Code + login, MCP + skill, desktop app from `releases/download/v<version>/Network-Builder-mac-arm64.zip`, the Chrome exporter and profile-capture extension with Load-unpacked detection via Chrome's Preferences, a connections-CSV Downloads watcher, Ahoy). Test with `NB_ASSET_BASE=file://…`, `NB_APPS_DIR`, `NB_SKILLS_DIR`, `NETWORK_BUILDER_HOME`, `NB_SKIP="claude mcp skill app dock extensions open rc"` — never against real config |
 | `SETUP.md` | The installer runbook for Claude Code (what a pasted "set this up for me" prompt follows) |
 | `skills/network-builder/` | The Claude Code skill the installer copies to `~/.claude/skills/` (shipped in the npm package) |
 | `scripts/release-assets.sh` | Builds the release files the installer downloads; upload them with `gh release create` |
@@ -44,9 +45,10 @@ CI (`.github/workflows/ci.yml`) runs install --frozen-lockfile, typecheck, test,
 
 ## Product rules (from the user — do not break)
 
-1. **Paid AI work is human-triggered.** Web profiles (light/deep), lens creation/scoring, Ahoy calls and org
-   classification / web org research are started by the user in the explorer (or an explicit CLI command / explicit
-   request). Never auto-research; the MCP server exposes no paid actions. Cheap re-scoring of *stale* people after the user's own research is fine when asked.
+1. **Paid AI work is human-triggered.** Web profiles (light/deep), lens creation/scoring, headline profiling
+   (`POST /api/enrich` / "Read headlines"), Ahoy calls and org classification / web org research are started by the user
+   in the explorer (or an explicit CLI command / explicit request). Never auto-research; the MCP server exposes no paid
+   actions. Cheap re-scoring of *stale* people after the user's own research is fine when asked.
 2. **Lens removals are deliberate.** A person pinned *out* of a lens is the user's judgement — never suggest restoring
    them, never show them outside the lens's "Removed" tab, exports or MCP results, and re-scores must not override pins.
 3. **CRM writes go through Ahoy proposals only** (`create_proposal`), which the user approves in the Ahoy app. Never
@@ -78,7 +80,8 @@ CI (`.github/workflows/ci.yml`) runs install --frozen-lockfile, typecheck, test,
 - **`claude -p` flags:** non-MCP calls use `--strict-mcp-config` + `--tools ''` (or an explicit built-in tool list).
   MCP calls (`mcpTools`) must NOT pass `--strict-mcp-config` (hides claude.ai connectors) or `--tools ''` (hides MCP
   tools); they disallow all built-ins and allow only the named MCP tools. Never `--bare` (forces API-key auth).
-- **Server:** 127.0.0.1 only, per-session token (header `X-NB-Token`; SSE `?t=`), Host/Origin checks, 1 MB bodies.
+- **Server:** 127.0.0.1 only, per-session token (header `X-NB-Token`; SSE `?t=`), Host/Origin checks, 1 MB bodies
+  (the one exception is `POST /api/import`, which takes a real `Connections.csv` up to 32 MB).
   `/ext/*` (Chrome extension) instead takes the long-lived capture token (`X-NB-Capture`, meta `ext_token`, issued by
   `POST /api/ext/pair`) and only `chrome-extension://` origins; it can only read account names and add captures.
   One lens job and one Ahoy job at a time (409). Rate-limited web profiles back off, then wait for a manual Resume.

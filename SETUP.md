@@ -2,7 +2,7 @@
 
 You're setting up network-builder for someone on their Mac. Assume they've never done anything like this. Be warm and
 brief. Do every step you can yourself, and give them **one small instruction at a time** for the few things only they
-can do (two clicks in Chrome, one on LinkedIn, maybe a login).
+can do (a couple of clicks in Chrome or on LinkedIn, maybe a login).
 
 When you're done they have: the **Network Builder** app in their Dock; Claude Code connected to their network (MCP
 server + skill); their LinkedIn connections imported; Ahoy connected; and they know what to ask next.
@@ -24,9 +24,12 @@ cause it names and re-run it.
 The command lives at `~/.local/bin/network-builder` (use the full path: this shell may not have it on PATH yet).
 `~/.local/bin/network-builder setup --status` shows the checklist at any time (`--json` for machine-readable).
 
-## 2. Add the connections exporter to Chrome (them)
+## 2. Get their connections (them)
 
-Run this for them first (it copies the folder path and opens Chrome's Extensions page):
+Two equal routes; both end with a CSV in Downloads and import the same way. Pick whichever suits them.
+
+**a. Chrome exporter (a couple of minutes).** Run this for them first (it copies the folder path and opens Chrome's
+Extensions page):
 
 ```bash
 printf '%s' "$HOME/.network-builder/extensions/linkedin-connections-exporter" | pbcopy
@@ -43,12 +46,7 @@ Then tell them, as one message:
 >
 > Tell me when "LinkedIn Connections Exporter" shows up.
 
-Check with `--status` (it reads Chrome's settings; give Chrome a few seconds).
-**No Chrome, or a work Chrome that blocks Developer mode?** Use LinkedIn's own export instead: `open
-https://www.linkedin.com/mypreferences/d/download-my-data`, they pick **Connections** → **Request archive**, and the
-file arrives by email (10 minutes to a day). Step 3 picks up the zip from Downloads too.
-
-## 3. Export and import their connections (them, then you)
+Then open their Connections page and tell them:
 
 ```bash
 open -a "Google Chrome" "https://www.linkedin.com/mynetwork/invite-connect/connections/"
@@ -56,17 +54,40 @@ open -a "Google Chrome" "https://www.linkedin.com/mynetwork/invite-connect/conne
 
 > LinkedIn's Connections page just opened (log in if it asks).
 > Click the 🧩 puzzle piece in Chrome's toolbar → **LinkedIn Connections Exporter** → **Start export**, and keep that
-> tab in front while it scrolls (about a minute per 500 connections). It downloads a file when it's done.
+> tab in front while it scrolls (about a minute per 500 connections). It downloads a CSV when it's done.
 > If it pauses around 1,900, choose "Pause 60s & retry". If LinkedIn shows a security check, stop and try tomorrow.
 
-Then wait for the file and import it in one go (run it in the background; tell them you're watching for it):
+**b. LinkedIn's own export (no Chrome needed; arrives by email).**
+
+```bash
+open "https://www.linkedin.com/mypreferences/d/download-my-data"
+```
+
+> LinkedIn's "Get a copy of your data" page just opened (log in if it asks).
+> 1. Choose **Want something in particular?** and tick **Connections**.
+> 2. Click **Request archive** (LinkedIn may ask for your password).
+> 3. LinkedIn emails you when it's ready — usually 10 minutes, sometimes up to a day. Download the file and unzip it.
+>    You only need **Connections.csv**; nothing else in the archive is imported.
+>
+> Tell me when Connections.csv is in your Downloads folder.
+
+## 3. Import it (you)
+
+Wait for the file and import it in one go (run it in the background; tell them you're watching for it):
 
 ```bash
 ~/.local/bin/network-builder setup --agent --watch-downloads 30
 ```
 
-It finds `linkedin-connections-*.csv`, `Connections.csv` or LinkedIn's export zip in Downloads (including names like
-`… (1).csv`) and imports it with one progress line per batch.
+It finds `Connections.csv` (including names like `Connections (1).csv`) or the exporter's `linkedin-connections-*.csv`
+in Downloads and imports it with one progress line per batch. Claude reads each headline as part of the import: about
+$0.20 per 1,000 connections, on their plan.
+
+Already have the file? Import it directly: `~/.local/bin/network-builder import ~/Downloads/Connections.csv`.
+
+Later, they can refresh their network from the explorer itself: **⇪ Import** in the header (or **⋯ View → Import /
+re-import connections…**). Re-import replaces the network by default and keeps profiles, lens scores, pins, lists and
+CRM matches; a separate **Read headlines** action runs the cheap Haiku pass for new people.
 
 ## 4. Ahoy (them, if it isn't connected)
 
@@ -95,5 +116,4 @@ Open the app for them: `open -a "Network Builder"`.
 | "Claude Code is not logged in" | They run `claude auth login` in Terminal. |
 | The app won't open, or macOS says it's damaged | `xattr -dr com.apple.quarantine "/Applications/Network Builder.app"`, then open it. |
 | Intel Mac | No desktop app; `network-builder` opens the same app in the browser. |
-| The exporter finds no connections | LinkedIn must be in English; reload the Connections page and start again. |
-| LinkedIn security check | Stop for a day. Don't retry repeatedly. |
+| LinkedIn's export never arrives, or has no `Connections.csv` | Check the email's link again; unzip the archive. Or run the Chrome exporter instead. LinkedIn must be in English for the column headers to match. |

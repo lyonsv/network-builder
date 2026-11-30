@@ -38,6 +38,15 @@ function page(EST: Est) {
   };
 }
 
+function pageImport() {
+  const fns = ['looksLikeZipBytes', 'decodeCsvBytes'].map((n) => extractFunction(html, n));
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  return new Function(`${fns.join('\n')}\nreturn { looksLikeZipBytes, decodeCsvBytes };`)() as {
+    looksLikeZipBytes: (b: Uint8Array) => boolean;
+    decodeCsvBytes: (b: Uint8Array) => string;
+  };
+}
+
 const BASE = { lensUsdPer1000: 0.3, lensRerankUsdPer100: 0.5, lightUsd: 0.015, deepUsd: 0.17 };
 
 describe('explorer page: costs', () => {
@@ -96,5 +105,25 @@ describe('explorer page: display helpers', () => {
     const p = page(BASE);
     expect(p.parseQuery('marketing leaders in Ireland')).toHaveLength(4);
     expect(p.parseQuery('"head of marketing" dublin')).toEqual(['head of marketing', 'dublin']);
+  });
+});
+
+describe('explorer page: CSV import decoding', () => {
+  it('rejects ZIP archives by magic bytes (both signatures)', () => {
+    const p = pageImport();
+    expect(p.looksLikeZipBytes(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]))).toBe(true);
+    expect(p.looksLikeZipBytes(new Uint8Array([0x50, 0x4b, 0x05, 0x06]))).toBe(true);
+    expect(p.looksLikeZipBytes(new Uint8Array([0x46, 0x69, 0x72, 0x73]))).toBe(false);
+    expect(() => p.decodeCsvBytes(new Uint8Array([0x50, 0x4b, 0x03, 0x04]))).toThrow(/ZIP archive/);
+  });
+
+  it('decodes UTF-8 (BOM or not) and UTF-16 with a BOM', () => {
+    const p = pageImport();
+    const utf8 = Buffer.from('First Name,Last Name\nJane,Doe\n', 'utf8');
+    expect(p.decodeCsvBytes(new Uint8Array(utf8))).toBe('First Name,Last Name\nJane,Doe\n');
+    const bom8 = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), utf8]);
+    expect(p.decodeCsvBytes(new Uint8Array(bom8))).toBe('First Name,Last Name\nJane,Doe\n');
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('First Name,Last Name\nJane,Doe\n', 'utf16le')]);
+    expect(p.decodeCsvBytes(new Uint8Array(utf16))).toBe('First Name,Last Name\nJane,Doe\n');
   });
 });

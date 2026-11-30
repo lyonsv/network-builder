@@ -83,7 +83,7 @@ export async function promptForCsv(): Promise<string> {
   const MANUAL = '__manual__';
   const choice = bail(
     await p.select<string>({
-      message: 'Which CSV of LinkedIn connections should I import?',
+      message: 'Which connections CSV should I import?',
       options: [
         ...candidates.map((c) => ({
           value: c.file,

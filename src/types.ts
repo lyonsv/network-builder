@@ -637,6 +637,8 @@ export interface JobQueueState {
   lensJob: { lensId: string; phase: 'score' | 'rerank'; done: number; total: number } | null;
   /** Ahoy check / send in progress */
   ahoyJob?: { kind: 'check' | 'send'; done: number; total: number } | null;
+  /** headline profiling (cheap Haiku pass) in progress */
+  enrichJob?: { done: number; total: number; failed: number; costUsd: number } | null;
   /** account org-map job in progress (one at a time): 'infer' = Haiku classification + reporting lines */
   orgJob?: {
     accountId: string;

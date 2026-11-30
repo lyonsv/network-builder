@@ -103,6 +103,8 @@ button, input, select { font: inherit; color: inherit; }
 .chip.offline { color: var(--warn); }
 .chip.offline::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
 .chip.static { color: var(--muted); }
+.chip.clickable { cursor: pointer; font: inherit; font-size: 12.5px; }
+.chip.clickable:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- toolbar / filters ---------- */
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 0 12px; }
@@ -362,6 +364,23 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .dlg h3 { margin: 0 0 8px; font-size: 16px; }
 .dlg p { margin: 0 0 16px; color: var(--muted); }
 .dlg .row-btns { display: flex; justify-content: flex-end; gap: 8px; }
+/* connections import */
+.imp-src { margin: 0 0 14px; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.imp-src li { margin-bottom: 5px; }
+.imp-src b { color: var(--text); }
+.imp-src code { font: 12px var(--mono); background: var(--panel-2); border-radius: 4px; padding: 0 4px; }
+.imp-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 14px; border: 1.5px dashed var(--border-strong); border-radius: 11px; background: var(--panel-2); text-align: center; }
+.imp-drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.imp-drop small { color: var(--muted); font-size: 12.5px; }
+.imp-meta { font-size: 13px; color: var(--muted); margin: 0 0 8px; overflow-wrap: anywhere; }
+.imp-counts { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.imp-replace { display: flex; gap: 9px; align-items: flex-start; padding: 10px 11px; border: 1px solid var(--border-strong); border-radius: 9px; margin: 0 0 12px; font-size: 13px; }
+.imp-replace input { margin-top: 2px; accent-color: var(--accent); }
+.imp-replace small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; line-height: 1.45; }
+.imp-warn { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; }
+.imp-err { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--bad-soft); color: var(--bad); font-size: 13px; }
+.imp-result h4 { margin: 0 0 6px; font-size: 14px; }
+.imp-result p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
 .toasts { position: fixed; left: 16px; bottom: 16px; z-index: 50; display: flex; flex-direction: column; gap: 8px; pointer-events: none; transition: bottom .2s ease; }
 body.has-selbar .toasts { bottom: 78px; }
 .toast {
@@ -766,6 +785,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
         </div>
       </div>
       <button type="button" class="chip gsbtn" id="gsPill" hidden title="Show the getting-started checklist">Getting started <b id="gsPillN"></b></button>
+      <button type="button" class="chip gsbtn" id="importBtn" hidden title="Import or re-import your LinkedIn connections from a CSV">⇪ Import</button>
       <button type="button" class="chip extbtn" id="extBtn" hidden><span class="dot"></span><span id="extBtnT">🧩 LinkedIn extension</span></button>
       <div class="stats" id="stats" aria-live="polite"></div>
       <button type="button" class="helpbtn" id="helpBtn" title="Help: glossary, keyboard shortcuts, Claude Code prompts, where your data lives (?)" aria-label="Help">?</button>
@@ -901,6 +921,9 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
           <button class="dd-action" id="dlCsv" type="button" title="Every field, for the rows the current filters show">⬇ Shown rows as CSV</button>
           <button class="dd-action" id="dlCsvAll" type="button" title="Every field, for everyone in your network">⬇ Everyone as CSV</button>
           <button class="dd-action" id="snapNow" type="button" hidden title="A read-only HTML copy of the explorer, written to the outputs folder (see ? → Where your data lives)">Save a read-only snapshot</button>
+          <div class="dd-sep"></div>
+          <div class="dd-sec">Connections</div>
+          <button class="dd-action" id="viewImport" type="button" title="Choose Connections.csv, or re-import and replace your current connections">⇪ Import / re-import connections…</button>
           <div class="dd-sep"></div>
           <button class="dd-action" id="viewHelp" type="button">Keyboard shortcuts and glossary <span class="kbd">?</span></button>
         </div>
@@ -1057,6 +1080,30 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
     </div>
   </form>
 </dialog>
+<dialog id="dlgImport" style="width:min(560px, calc(100vw - 32px))">
+  <form method="dialog" class="dlg">
+    <h3>Import connections</h3>
+    <div id="impIntro">
+      <p>Choose the CSV that came from LinkedIn. Both routes produce the same file, and the explorer imports either:</p>
+      <ul class="imp-src">
+        <li><b>LinkedIn data export</b> — Settings → Data privacy → <i>Get a copy of your data</i> → Connections. Unzip it and choose <code>Connections.csv</code>.</li>
+        <li><b>Chrome exporter</b> — the LinkedIn connections exporter extension saves a CSV to your Downloads folder. Choose that file too.</li>
+      </ul>
+      <div class="imp-drop" id="impDrop">
+        <button class="btn primary" type="button" id="impPick">Choose Connections.csv…</button>
+        <small>or drop the CSV here</small>
+        <input type="file" id="impFile" accept=".csv,text/csv" hidden>
+      </div>
+    </div>
+    <div id="impErr" class="imp-err" hidden></div>
+    <div id="impSummary" hidden></div>
+    <div id="impResult" class="imp-result" hidden></div>
+    <div class="row-btns">
+      <button class="btn" value="cancel" type="submit" id="impClose">Close</button>
+      <button class="btn primary" type="button" id="impGo" hidden>Import</button>
+    </div>
+  </form>
+</dialog>
 <aside class="sheet" id="help" hidden role="dialog" aria-modal="false" aria-labelledby="helpTitle" tabindex="-1"></aside>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
@@ -1169,7 +1216,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
   var byId = new Map();
   // Queue state comes ONLY from server snapshots (SSE events, POST responses, /api/state), ordered by seq.
   var qmap = new Map(), rmap = new Map();
-  var pausedUntil = null, pausedManual = false, lensJob = null, ahoyJob = null, orgJob = null;
+  var pausedUntil = null, pausedManual = false, lensJob = null, ahoyJob = null, orgJob = null, enrichJob = null;
   var lastSeq = -1;
   var costs = state.costs;
   var connected = LIVE ? 'connecting' : 'static';
@@ -1182,6 +1229,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
     lensJob = q.lensJob || null;
     ahoyJob = q.ahoyJob || null;
     orgJob = q.orgJob || null;
+    enrichJob = q.enrichJob || null;
     lastSeq = typeof q.seq === 'number' ? q.seq : lastSeq;
   }
   setQueueMaps(state.queue);
@@ -1412,6 +1460,189 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
       'All ' + ids.length.toLocaleString(), shown.length ? 'Only the ' + shown.length.toLocaleString() + ' shown' : '').then(function (c) {
       return c === 'ok' ? ids : c === 'alt' ? shown : null;
     });
+  }
+
+  // ---------------------------------------------------------------- import / re-import connections
+  var IMPORT_MAX_MB = 32;
+  var imp = { text: '', filename: '', summary: null, busy: false };
+
+  /** ZIP magic bytes (including the empty-archive signature) */
+  function looksLikeZipBytes(b) {
+    return !!b && b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b &&
+      ((b[2] === 0x03 && b[3] === 0x04) || (b[2] === 0x05 && b[3] === 0x06));
+  }
+  /** Decode a chosen file: reject ZIPs, honour a UTF-16 BOM, otherwise UTF-8. */
+  function decodeCsvBytes(b) {
+    if (looksLikeZipBytes(b)) throw new Error('That is a ZIP archive. Unzip it and choose Connections.csv — only that file is imported.');
+    var enc = 'utf-8';
+    if (b.length >= 2 && b[0] === 0xff && b[1] === 0xfe) enc = 'utf-16le';
+    else if (b.length >= 2 && b[0] === 0xfe && b[1] === 0xff) enc = 'utf-16be';
+    try { return new TextDecoder(enc).decode(b); }
+    catch (e) { return new TextDecoder('utf-8').decode(b); }
+  }
+
+  function impError(msg) {
+    var e = $('impErr');
+    e.textContent = msg || '';
+    e.hidden = !msg;
+  }
+
+  function openImport() {
+    if (!LIVE) { toast('Importing needs the live explorer — open it from the terminal or the app.', 'bad'); return; }
+    var d = $('dlgImport');
+    if (!d) return;
+    imp = { text: '', filename: '', summary: null, busy: false };
+    $('impIntro').hidden = false;
+    $('impSummary').hidden = true; $('impSummary').textContent = '';
+    $('impResult').hidden = true; $('impResult').textContent = '';
+    $('impGo').hidden = true; $('impGo').disabled = false; $('impGo').textContent = 'Import';
+    $('impClose').textContent = 'Close';
+    $('impFile').value = '';
+    $('impDrop').classList.remove('over');
+    $('impDrop').querySelector('small').textContent = 'or drop the CSV here';
+    impError('');
+    if (typeof d.showModal === 'function') d.showModal();
+  }
+
+  function pickImportFile() { if (!imp.busy) $('impFile').click(); }
+
+  function readImportFile(file) {
+    if (!file) return;
+    impError('');
+    if (file.size > IMPORT_MAX_MB * 1024 * 1024) {
+      impError('That file is larger than ' + IMPORT_MAX_MB + ' MB — is it really Connections.csv?');
+      return;
+    }
+    imp.filename = file.name || 'Connections.csv';
+    imp.busy = true;
+    $('impGo').hidden = true;
+    $('impDrop').querySelector('small').textContent = 'Reading ' + imp.filename + '…';
+    file.arrayBuffer().then(function (buf) {
+      imp.busy = false;
+      $('impDrop').querySelector('small').textContent = 'or drop the CSV here';
+      try { imp.text = decodeCsvBytes(new Uint8Array(buf)); }
+      catch (e) { impError(e.message); return; }
+      if (!imp.text.trim()) { impError('That file is empty.'); return; }
+      impPreview();
+    }, function (e) {
+      imp.busy = false;
+      $('impDrop').querySelector('small').textContent = 'or drop the CSV here';
+      impError('Could not read that file: ' + e.message);
+    });
+  }
+
+  function impPreview() {
+    imp.busy = true;
+    $('impGo').hidden = true;
+    $('impSummary').hidden = false;
+    $('impSummary').textContent = '';
+    $('impSummary').appendChild(h('p', { class: 'imp-meta', text: 'Reading ' + imp.filename + '…' }));
+    api('/api/import', { text: imp.text, filename: imp.filename, dryRun: true }).then(function (res) {
+      imp.busy = false;
+      imp.summary = res;
+      renderImportSummary(res);
+    }).catch(function (e) {
+      imp.busy = false;
+      $('impSummary').hidden = true;
+      impError(e.message);
+    });
+  }
+
+  function countChip(n, label, cls) {
+    return h('span', { class: 'chip' + (cls ? ' ' + cls : '') }, h('b', { text: Number(n || 0).toLocaleString() }), ' ' + label);
+  }
+
+  function renderImportSummary(res) {
+    var box = $('impSummary');
+    box.textContent = '';
+    var rows = (res.added || 0) + (res.updated || 0) + (res.skipped || 0);
+    append(box, h('p', { class: 'imp-meta' }, h('b', { text: imp.filename }), ' · ' + rows.toLocaleString() + ' rows'));
+    append(box, h('div', { class: 'imp-counts' },
+      countChip(res.added, 'new', 'live'),
+      countChip(res.updated, 'updated'),
+      res.skipped ? countChip(res.skipped, 'duplicate rows skipped') : null));
+    (res.warnings || []).slice(0, 4).forEach(function (w) { append(box, h('div', { class: 'imp-warn', text: w })); });
+    if (res.current > 0) {
+      var cb = h('input', { type: 'checkbox', id: 'impReplace', checked: true });
+      var note = h('small', {});
+      var label = h('label', { class: 'imp-replace', for: 'impReplace' }, cb, h('span', null,
+        'Replace my current ' + Number(res.current).toLocaleString() + ' connections', note));
+      var paint = function () {
+        if (cb.checked) {
+          note.textContent = res.removed
+            ? Number(res.removed).toLocaleString() + ' people not in this file will be removed from your network. Profiles, lens scores, pins, lists and CRM matches already saved are kept.'
+            : 'Everyone currently in your network is also in this file.';
+        } else {
+          note.textContent = 'Keep people who aren’t in the file — only add and update (nothing is removed).';
+        }
+      };
+      cb.addEventListener('change', paint);
+      paint();
+      append(box, label);
+    }
+    $('impGo').hidden = false;
+    $('impGo').disabled = false;
+    $('impGo').textContent = 'Import';
+    $('impGo').focus();
+  }
+
+  function runImport() {
+    if (!imp.text || imp.busy) return;
+    var cb = $('impReplace');
+    var replace = !!(cb && cb.checked);
+    imp.busy = true;
+    impError('');
+    $('impGo').disabled = true;
+    $('impGo').textContent = 'Importing…';
+    api('/api/import', { text: imp.text, filename: imp.filename, replace: replace }).then(function (res) {
+      imp.busy = false;
+      $('impIntro').hidden = true;
+      $('impSummary').hidden = true;
+      $('impSummary').textContent = '';
+      $('impGo').hidden = true;
+      renderImportResult(res);
+      api('/api/state').then(applyState).catch(function () { /* the SSE reload will catch up */ });
+    }).catch(function (e) {
+      imp.busy = false;
+      $('impGo').disabled = false;
+      $('impGo').textContent = 'Import';
+      impError(e.message);
+    });
+  }
+
+  function renderImportResult(res) {
+    var box = $('impResult');
+    box.textContent = '';
+    box.hidden = false;
+    var bits = [];
+    if (res.added) bits.push(Number(res.added).toLocaleString() + ' new');
+    if (res.updated) bits.push(Number(res.updated).toLocaleString() + ' updated');
+    if (res.removed) bits.push(Number(res.removed).toLocaleString() + ' removed');
+    append(box, h('h4', { text: 'Imported ' + Number(res.total || 0).toLocaleString() + ' connections' }));
+    append(box, h('p', { text: (bits.length ? bits.join(' · ') : 'Nothing changed.') +
+      (res.skipped ? ' · ' + Number(res.skipped).toLocaleString() + ' duplicate rows skipped' : '') }));
+    if (res.unprofiled > 0) {
+      append(box, h('p', { text: Number(res.unprofiled).toLocaleString() + ' ' + (res.unprofiled === 1 ? 'person has' : 'people have') +
+        ' no parsed headline profile yet. Reading them is a cheap Haiku pass on your Claude plan.' }));
+      append(box, h('div', { class: 'row-btns', style: 'justify-content:flex-start' },
+        h('button', { class: 'btn sm', type: 'button', text: 'Read ' + Number(res.unprofiled).toLocaleString() + ' headline' + (res.unprofiled === 1 ? '' : 's') + '…',
+          on: { click: function () { var d = $('dlgImport'); if (d && d.close) d.close(); readHeadlines(); } } })));
+    }
+    $('impClose').textContent = 'Done';
+  }
+
+  /** Cheap Haiku pass over people without a parsed profile; the server runs it in the background. */
+  function readHeadlines(ids) {
+    if (!LIVE) { toast('Reading headlines needs the live explorer.', 'bad'); return; }
+    api('/api/enrich', ids && ids.length ? { ids: ids } : {}).then(function (res) {
+      toast('Reading ' + Number(res.total || 0).toLocaleString() + ' headline' + (res.total === 1 ? '' : 's') + ' with Haiku…', 'good');
+    }).catch(function (e) {
+      toast('Could not read headlines: ' + e.message, 'bad');
+    });
+  }
+  function cancelHeadlines() {
+    api('/api/enrich/cancel', {}).then(function () { toast('Cancelled reading headlines'); })
+      .catch(function (e) { toast('Cancel failed: ' + e.message, 'bad'); });
   }
 
   // ---------------------------------------------------------------- search
@@ -1661,6 +1892,11 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
     }).catch(function (e) { toast('Resume failed: ' + e.message, 'bad'); });
   }
   function pausedActive() { return pausedUntil && new Date(pausedUntil).getTime() > Date.now(); }
+  function profiledCount() {
+    var n = 0;
+    for (var i = 0; i < people.length; i++) if (prof(people[i])) n++;
+    return n;
+  }
   function renderStats() {
     var total = people.length, light = 0, deep = 0, withProfile = 0;
     for (var i = 0; i < people.length; i++) {
@@ -1674,7 +1910,24 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
       return h('span', { class: 'chip' + (cls ? ' ' + cls : ''), title: title }, h('b', { text: String(val) }), ' ' + label);
     }
     append(box, chip('people', total.toLocaleString()));
-    if (withProfile < total) append(box, chip('profiled', withProfile.toLocaleString() + '/' + total.toLocaleString(), null, 'People with a parsed headline profile (company, seniority, function, tags)'));
+    if (withProfile < total) {
+      var missingProfiles = total - withProfile;
+      var profTitle = 'People with a parsed headline profile (company, seniority, function, tags)';
+      if (LIVE && !enrichJob) {
+        append(box, h('button', { class: 'chip clickable', type: 'button',
+          title: profTitle + ' — click to read the ' + missingProfiles.toLocaleString() + ' missing ' + (missingProfiles === 1 ? 'one' : 'ones') + ' (cheap Haiku pass on your Claude plan)',
+          on: { click: function () { readHeadlines(); } } },
+          h('b', { text: withProfile.toLocaleString() + '/' + total.toLocaleString() }), ' profiled'));
+      } else {
+        append(box, chip('profiled', withProfile.toLocaleString() + '/' + total.toLocaleString(), null, profTitle));
+      }
+    }
+    if (enrichJob) {
+      append(box, h('span', { class: 'chip', title: 'Reading headline profiles with Haiku (cheap, on your Claude plan)' },
+        h('span', { class: 'spin', 'aria-hidden': 'true' }),
+        ' headlines ' + (Number(enrichJob.done) || 0).toLocaleString() + '/' + (Number(enrichJob.total) || 0).toLocaleString(),
+        LIVE ? h('button', { class: 'btn sm ghost', type: 'button', text: 'Cancel', on: { click: cancelHeadlines } }) : null));
+    }
     if (light + deep) append(box, chip('web profiles', (light + deep).toLocaleString(), null, light.toLocaleString() + ' light · ' + deep.toLocaleString() + ' deep'));
     if (ahoyJob) {
       append(box, h('span', { class: 'chip', title: 'Ahoy CRM job (through your Ahoy connector in Claude Code)' }, h('span', { class: 'spin', 'aria-hidden': 'true' }),
@@ -2636,11 +2889,14 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
     var cur = lensById(ui.lens);
     if (!people.length) {
       append(box, [h('h3', { text: 'No connections yet' }),
-        h('p', { text: 'Import your LinkedIn connections to start. Two ways to get the file:' }),
+        h('p', { text: 'Import your LinkedIn connections to start — either way works:' }),
         h('ol', null,
-          h('li', null, 'LinkedIn → Settings → Data privacy → ', h('b', { text: 'Get a copy of your data' }), ' → Connections (arrives by email, usually within minutes).'),
+          h('li', null, 'LinkedIn → Settings → Data privacy → ', h('b', { text: 'Get a copy of your data' }), ' → Connections (arrives by email, usually within minutes). Unzip it; only Connections.csv is imported.'),
           h('li', null, 'Or the LinkedIn connections exporter Chrome extension, which saves a CSV straight away.')),
-        h('p', null, 'Then run ', h('code', { class: 'kbd', text: 'network-builder import <file.csv>' }), ' — or File → Import in the Network Builder app — and reload this page.')]);
+        LIVE
+          ? h('div', { class: 'row-btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Choose Connections.csv…', on: { click: openImport } }))
+          : h('p', null, 'Then run ', h('code', { class: 'kbd', text: 'network-builder import <file.csv>' }), ' — or File → Import LinkedIn Connections CSV… in the Network Builder app — and reload this page.'),
+        LIVE ? h('p', { class: 'hintline', text: 'Already have the CSV? Choose it above. The desktop app’s File → Import works too.' }) : null]);
       return;
     }
     if (cur && lensJob && lensJob.lensId === cur.id && ui.lensView === 'in') {
@@ -3005,6 +3261,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
   function applyState(s) {
     if (!s || !Array.isArray(s.people)) return;
     people = s.people;
+    document.title = 'network-builder · explorer · ' + people.length.toLocaleString('en-US') + ' people';
     costs = s.costs || costs;
     if (s.estimates) EST = s.estimates;
     if (Array.isArray(s.lenses)) lenses = s.lenses;
@@ -3863,7 +4120,10 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
     var crm = people.some(function (p) { return p.crm; });
     return [
       { done: people.length > 0, t: people.length ? 'Imported ' + people.length.toLocaleString() + ' connections' : 'Import your connections',
-        d: people.length ? 'Headlines are parsed into role, seniority and function.' : 'Run network-builder import <file.csv>.' },
+        d: !people.length ? 'Choose Connections.csv — LinkedIn’s export or the Chrome exporter.'
+          : (people.length - profiledCount()) ? (people.length - profiledCount()).toLocaleString() + ' without parsed headlines — read them for role and seniority filters.'
+          : 'Headlines are parsed into role, seniority and function.',
+        a: 'import' },
       { done: lenses.length > 0, t: 'Score a lens', d: 'Describe who you want to find; everyone gets a 0–100 score with a reason.', a: 'lens' },
       { done: curated, t: 'Curate it', d: 'On a row, ＋ adds and ✕ removes. Check Candidates for near misses just below the cut-off.', a: 'curate' },
       { done: lists.length > 0, t: 'Save a list', d: 'Tick people (or “Select these N”), then Save as list in the bar at the bottom.' },
@@ -3875,6 +4135,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
     var n = steps.filter(function (x) { return x.done; }).length, all = n === steps.length;
     $('gsPill').hidden = !LIVE || !gs.hidden || all;
     $('gsPillN').textContent = n + '/' + steps.length;
+    $('importBtn').hidden = !LIVE || mode === 'accounts';
     box.hidden = !LIVE || gs.hidden || all || mode === 'accounts';
     if (box.hidden) return;
     box.textContent = '';
@@ -3901,11 +4162,34 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
       if (!x.done && x.a === 'out') {
         append(li, h('div', { class: 'a' }, h('button', { class: 'btn sm', type: 'button', text: 'Claude Code prompts', on: { click: function () { openHelp('help-claude'); } } })));
       }
+      if (x.a === 'import' && LIVE) {
+        var missing = people.length - profiledCount();
+        append(li, h('div', { class: 'a' },
+          h('button', { class: 'btn sm' + (x.done ? ' ghost' : ' primary'), type: 'button',
+            text: x.done ? 'Re-import…' : 'Import connections…', on: { click: openImport } }),
+          (x.done && missing > 0) ? h('button', { class: 'btn sm ghost', type: 'button',
+            text: 'Read ' + missing.toLocaleString() + ' headline' + (missing === 1 ? '' : 's'),
+            title: 'Cheap Haiku pass on your Claude plan', on: { click: function () { readHeadlines(); } } }) : null));
+      }
       ol.appendChild(li);
     });
     box.appendChild(ol);
   }
   $('gsPill').addEventListener('click', function () { gs.hidden = false; saveGs(); renderGs(); });
+
+  // connections import: header chip, ⋯ View, the getting-started step and the empty state all open one dialog
+  $('importBtn').addEventListener('click', openImport);
+  $('viewImport').addEventListener('click', function () { $('viewDd').open = false; openImport(); });
+  $('impPick').addEventListener('click', pickImportFile);
+  $('impFile').addEventListener('change', function (e) { readImportFile(e.target.files && e.target.files[0]); });
+  $('impGo').addEventListener('click', runImport);
+  $('impDrop').addEventListener('dragover', function (e) { e.preventDefault(); $('impDrop').classList.add('over'); });
+  $('impDrop').addEventListener('dragleave', function (e) { e.preventDefault(); $('impDrop').classList.remove('over'); });
+  $('impDrop').addEventListener('drop', function (e) {
+    e.preventDefault();
+    $('impDrop').classList.remove('over');
+    readImportFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]);
+  });
 
   // ---------------------------------------------------------------- help panel (?)
   function copyPrompt(text) {
@@ -3954,7 +4238,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
           return [h('span', null, k[0].split('  ').map(function (x, i) { return [i ? ' ' : '', /^(or|and)$/.test(x) ? x : h('kbd', { text: x })]; })), h('span', { text: k[1] })];
         })),
       sec('help-costs', 'Costs'),
-      h('p', { text: PLAN_NOTE + ' Paid work — lenses, web profiles, Ahoy checks, org research — only starts when you click, and asks first with an estimate. So far: ' + usd(costs.total) + '.' }),
+      h('p', { text: PLAN_NOTE + ' Paid work — lenses, web profiles, headline profiles, Ahoy checks, org research — only starts when you click. Big jobs ask first with an estimate; reading headlines is a one-click cheap pass. So far: ' + usd(costs.total) + '.' }),
       sec('help-data', 'Where your data lives'),
       h('div', { class: 'paths2' },
         state.dbPath ? [h('div', { text: 'Database (everything: people, lenses, lists, accounts)' }), h('code', { text: state.dbPath })] : null,

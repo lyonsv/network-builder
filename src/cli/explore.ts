@@ -168,7 +168,9 @@ export async function runExplore(flags: ExploreFlags): Promise<number> {
     let existing = store.stats().people;
     if (!inputPath && existing === 0) {
       if (!isInteractive()) {
-        p.log.error('Nothing imported yet. Import your LinkedIn connections first:\n  network-builder import ~/Downloads/Connections.csv');
+        p.log.error(
+          "Nothing imported yet. Import LinkedIn's Connections.csv first:\n  network-builder import ~/Downloads/Connections.csv",
+        );
         p.outro(pc.red('Aborted'));
         return 1;
       }

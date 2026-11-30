@@ -227,6 +227,8 @@ Headline-only ranking is misleading (self-labelled "Angel Investor" recruiter > 
 - `GET/PUT/DELETE /api/lists...` unchanged (lists global). `PUT` body may include `lensId` (recorded).
 - `POST /api/export` `{ name, ids, preset, listId?, lensId? }` → `{ path, count }`
 - `POST /api/snapshot` → `{ path }`
+- `POST /api/import` `{ text, filename, replace?, dryRun? }` → counts (see v0.7); accepts up to 32 MB
+- `POST /api/enrich` `{ ids? }` → `{ total, queue }`; `POST /api/enrich/cancel` → `{ cancelled, queue }`
 - SSE `/api/events?t=` → ExplorerEvent (event name = type).
 
 ### UI (explorer)
@@ -991,8 +993,8 @@ Supersedes the toolbar / selection-bar layout in "UI (explorer)" (v6) and v6.4 w
   once a search or filter narrows the view (never on an unfiltered tab).
 
 ### Empty states (`renderEmpty`)
-- 0 people: import card (LinkedIn data download / exporter extension → `network-builder import <file.csv>` or File →
-  Import in the app). Lens job running on the In-lens tab: "Scoring 125 / 245… people appear here as they reach the
+- 0 people: import card (LinkedIn data download → unzip → `Connections.csv`, or the Chrome exporter's CSV →
+  `network-builder import <file.csv>` or File → Import LinkedIn Connections CSV… in the app). Lens job running on the In-lens tab: "Scoring 125 / 245… people appear here as they reach the
   cut-off (70+)". Search with no hits: explanation + the lens offer + Clear search. In lens empty: near-miss count +
   Show candidates. Else "No people match these filters" + Clear filters.
 
@@ -1041,3 +1043,50 @@ Supersedes the toolbar / selection-bar layout in "UI (explorer)" (v6) and v6.4 w
 - No "MCP" / tool names in page chrome: "Claude Code can read this account", "Account brief", empty-state step 4
   "Ask Claude Code: plan an ABM campaign for <company> using my network-builder account". Buying-committee chip for no
   role reads "set role". Marketing-org heat table has a one-line legend and centred column headers.
+
+## v0.7 — connections import in the explorer
+
+The browser page can import and re-import the same `Connections.csv` the CLI accepts, without the terminal or the
+desktop menu. The CLI (`network-builder import`), the desktop **File → Import LinkedIn Connections CSV…** (⌘O), setup
+and the Chrome exporter are unchanged; this is an additional route, not a replacement.
+
+### `POST /api/import`
+Body `{ text: string, filename?: string, replace?: boolean, dryRun?: boolean }` (JSON; `text` is the decoded CSV).
+- `dryRun: true` parses and returns counts only; nothing is written.
+- `replace: true` deletes people absent from the file, then upserts everyone (one transaction); `false`/absent merges
+  (add/update only, nobody removed). The page defaults to replace once a network exists and offers "update only".
+- Response: `{ dryRun, added, updated, removed, skipped, current, total, warnings[], unprofiled? }`. `current` is the
+  network size before, `total` the size after (replace) or the projected size (dry run), `unprofiled` the number of
+  people without a parsed headline profile after a commit. `skipped` counts duplicate/blank rows.
+- Body limit 32 MB (`IMPORT_MAX_BODY`); the other `/api/*` routes keep 1 MB. More than 100,000 people → 400.
+- A ZIP (magic `PK\x03\x04` / `PK\x05\x06`, checked here and in the page) → 400 with "That is a ZIP archive. Unzip it
+  and choose Connections.csv — only that file is imported." Empty file or no parseable people → 400 with the parser's
+  warnings.
+- 409 while a lens, Ahoy or headline job is running, or while web profiles are queued/running (the import would move
+  people under them); 503 while shutting down.
+- On commit: reloads the in-memory people, emits `lenses`, `accounts`, `queue`, and `reload` (reason names the file).
+- **Artifacts are kept for removed people.** Lens scores and pins, dossiers, research, list membership and CRM matches
+  are keyed by person id and stay in the database; they are invisible while the person is gone (`rowToLens` /
+  `renderLists` filter by existing ids) and reappear if a later import contains them. Only `profiles.person_id` is
+  nulled for removed ids, so the "profiled" stat does not overcount.
+
+### `POST /api/enrich` and `POST /api/enrich/cancel`
+- Body `{ ids?: string[] }`; default = every person without a parsed headline profile. Runs `enrichProfiles` (Haiku,
+  batch/concurrency/model from `DEFAULTS`, store-backed profile cache) in the background. Explicit, paid work — never
+  automatic, nothing in MCP.
+- Response `{ total, queue }`; 400 when there is nothing left to read; 409 while a lens job or another headline pass
+  runs.
+- Queue state `enrichJob?: { done, total, failed, costUsd } | null` (SSE `queue` events while it runs). On finish:
+  reload, `reload` event, queue event. Errors → `notice` (warn per failed batch, error for the whole pass); spend is
+  recorded either way. Cancel aborts and keeps whatever completed.
+
+### Page
+- Entry points, all opening one dialog: header **⇪ Import** chip (people mode), **⋯ View → Connections → ⇪ Import /
+  re-import connections…**, the getting-started step 1 (**Import connections… / Re-import…**), and the empty state's
+  **Choose Connections.csv…**.
+- Dialog: file picker or drag-and-drop, both sources named (LinkedIn export / Chrome exporter). The page decodes UTF-8
+  (BOM or not) and UTF-16 with a BOM, rejects ZIPs by magic bytes, caps at 32 MB, then dry-runs `/api/import` and shows
+  new / updated / duplicate-skipped counts, parser warnings and the replace checkbox with exact removal count. After the
+  commit: "Imported N connections", counts, and a **Read N headlines…** button when people lack profiles.
+- Header stat "profiled X/Y" is a button that starts `/api/enrich`; while a pass runs it shows "headlines done/total"
+  with Cancel. Lens scoring is refused (409) while headlines are being read, and vice versa.

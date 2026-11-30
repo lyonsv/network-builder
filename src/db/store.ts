@@ -142,6 +142,11 @@ export class Store {
    * Blank stored values are always filled. first_seen/last_seen widen.
    */
   upsertPeople(people: Person[], source: string, at = now()): void {
+    this.tx(() => this.writePeople(people, source, at));
+  }
+
+  /** the upsert itself; callers must already hold a transaction */
+  private writePeople(people: Person[], source: string, at = now()): void {
     const stmt = this.db.prepare(`
       INSERT INTO people (id, full_name, first_name, last_name, title, company, url, email, connected_on, extra_json, first_seen, last_seen, last_source)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -159,14 +164,42 @@ export class Store {
         last_source = CASE WHEN excluded.last_seen >= people.last_seen THEN excluded.last_source ELSE people.last_source END,
         last_seen = MAX(people.last_seen, excluded.last_seen),
         first_seen = MIN(people.first_seen, excluded.first_seen)`);
+    for (const p of people) {
+      stmt.run(
+        p.id, p.fullName ?? '', p.firstName ?? '', p.lastName ?? '', p.title ?? '', p.company ?? '', p.url ?? '',
+        p.email ?? '', p.connectedOn ?? '', JSON.stringify(p.extra ?? {}), at, at, source,
+      );
+    }
+  }
+
+  /** every stored person id (for import counts and replace) */
+  peopleIds(): string[] {
+    return (this.db.prepare('SELECT id FROM people').all() as Row[]).map((r) => str(r.id));
+  }
+
+  /**
+   * Replace the whole network in one transaction: people absent from `people` are deleted, everyone is upserted.
+   * Lens scores/pins, dossiers, research, list membership and CRM matches are keyed by person id and deliberately
+   * left alone — they are filtered out while the person is gone and return if a later import contains them again.
+   * Profile-cache rows are unlinked from removed people (the cache key is content-based, so nothing is lost).
+   */
+  replacePeople(people: Person[], source: string, at = now()): { added: number; removed: number } {
+    const before = new Set(this.peopleIds());
+    const keep = new Set(people.map((p) => p.id));
+    const added = people.filter((p) => !before.has(p.id)).length;
+    const gone = [...before].filter((id) => !keep.has(id));
     this.tx(() => {
-      for (const p of people) {
-        stmt.run(
-          p.id, p.fullName ?? '', p.firstName ?? '', p.lastName ?? '', p.title ?? '', p.company ?? '', p.url ?? '',
-          p.email ?? '', p.connectedOn ?? '', JSON.stringify(p.extra ?? {}), at, at, source,
-        );
+      if (gone.length) {
+        const del = this.db.prepare('DELETE FROM people WHERE id = ?');
+        const unlink = this.db.prepare('UPDATE profiles SET person_id = NULL WHERE person_id = ?');
+        for (const id of gone) {
+          del.run(id);
+          unlink.run(id);
+        }
       }
+      this.writePeople(people, source, at);
     });
+    return { added, removed: gone.length };
   }
 
   getPeople(ids: string[]): Map<string, Person> {

@@ -1,7 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { mapColumns, normalizeDate, parsePeopleCsv, personId } from '../src/io/csv';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  LINKEDIN_CONNECTIONS_HEADERS,
+  mapColumns,
+  missingLinkedInConnectionHeaders,
+  normalizeDate,
+  parsePeopleCsv,
+  personId,
+  readPeopleCsv,
+} from '../src/io/csv';
 
 const fixture = readFileSync(path.join(__dirname, 'fixtures/linkedin-connections.csv'), 'utf8');
 
@@ -105,5 +114,74 @@ describe('normalizeDate', () => {
     ['2024-01-15T23:30:00Z', '2024-01-15'],
   ])('%s -> %s', (input, out) => {
     expect(normalizeDate(input)).toBe(out);
+  });
+});
+
+describe('LinkedIn Connections.csv', () => {
+  const headers = LINKEDIN_CONNECTIONS_HEADERS.join(',');
+
+  it('recognises the exact seven headers', () => {
+    expect(missingLinkedInConnectionHeaders([...LINKEDIN_CONNECTIONS_HEADERS])).toEqual([]);
+    // header spelling/case/punctuation differences still count
+    expect(missingLinkedInConnectionHeaders(['first name', 'LAST NAME', 'Url', 'Email  Address', 'Company', 'Position', 'Connected On'])).toEqual([]);
+  });
+
+  it('names a missing column instead of failing silently', () => {
+    const text = 'First Name,Last Name,URL,Email Address,Company,Connected On\nJane,Doe,https://www.linkedin.com/in/janedoe,,Acme Ventures,04 Nov 2026\n';
+    const r = parsePeopleCsv(text);
+    expect(r.warnings.join('\n')).toContain('missing: Position');
+    expect(r.people).toHaveLength(1);
+  });
+
+  it('parses CRLF with a BOM and the Notes preamble', () => {
+    const text =
+      '\uFEFFNotes:\r\nsome explanation\r\n\r\n' +
+      `${headers}\r\n` +
+      'Jane,Doe,https://www.linkedin.com/in/janedoe,jane@example.com,Acme Ventures,Partner,04 Nov 2026\r\n';
+    const r = parsePeopleCsv(text);
+    expect(r.headerRow).toBe(3);
+    expect(r.people).toHaveLength(1);
+    expect(r.people[0]!.title).toBe('Partner');
+    expect(r.people[0]!.connectedOn).toBe('2026-11-04');
+  });
+
+  it('normalises dotted dates', () => {
+    expect(normalizeDate('04.11.2026')).toBe('2026-11-04');
+  });
+});
+
+describe('Chrome exporter CSV (still supported)', () => {
+  it('maps its Headline column to the title and keeps the URL', () => {
+    const text =
+      'First Name,Last Name,Headline,Company,URL,Email Address,Connected On\n' +
+      'Mary,Ann Smith,VP Engineering,Northwind,https://www.linkedin.com/in/mas,,2024-02-03\n';
+    const r = parsePeopleCsv(text);
+    expect(r.columnMap).toMatchObject({ title: 'Headline', url: 'URL', connectedOn: 'Connected On' });
+    expect(r.people[0]!.fullName).toBe('Mary Ann Smith');
+    expect(r.people[0]!.title).toBe('VP Engineering');
+    expect(r.people[0]!.connectedOn).toBe('2024-02-03');
+  });
+});
+
+describe('readPeopleCsv', () => {
+  let dir = '';
+  afterEach(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+    dir = '';
+  });
+
+  it('reads a Connections.csv from disk', async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'nb-csv-'));
+    const file = path.join(dir, 'Connections.csv');
+    writeFileSync(file, `${LINKEDIN_CONNECTIONS_HEADERS.join(',')}\nJane,Doe,https://www.linkedin.com/in/janedoe,,Acme Ventures,Partner,04 Nov 2026\n`);
+    const { result } = await readPeopleCsv(file);
+    expect(result.people).toHaveLength(1);
+  });
+
+  it('refuses a ZIP with an instruction instead of parsing it', async () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), 'nb-csv-'));
+    const file = path.join(dir, 'Basic_LinkedInDataExport.zip');
+    writeFileSync(file, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00]));
+    await expect(readPeopleCsv(file)).rejects.toThrow(/Unzip it and choose Connections\.csv/);
   });
 });

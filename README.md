@@ -102,6 +102,16 @@ Then remove the extensions in `chrome://extensions`.
 <sub>Already use Claude Code? Instead of steps 1–4 you can paste this into it, and Claude walks you through the same
 steps: `Set up network-builder for me by following https://raw.githubusercontent.com/lyonsv/network-builder/main/SETUP.md`</sub>
 
+### Already set up? Update in one step
+
+```bash
+npx -y https://github.com/lyonsv/network-builder/releases/latest/download/network-builder.tgz update
+```
+
+This installs the latest release, keeps your data, and connects network-builder to Claude Code and Claude Desktop
+(quit and reopen Claude Desktop afterwards). From 0.6.1 on, `network-builder update` does the same. No Node.js? Paste
+the installer from step 1 again; it updates too.
+
 ## 🚀 Build your first Ahoy pipeline
 
 1. Open Claude Code on your network: in Terminal, type `network-builder claude` and press **Enter**.
@@ -266,6 +276,7 @@ limits. Dollar figures are what the same work would cost on the API, so you can 
 |---|---|
 | `network-builder` | Open the app in your browser (guided import if you have no data yet) |
 | `network-builder setup [--status] [--agent]` | Set everything up, or check it (safe to run again) |
+| `network-builder update` | Update to the latest release and reconnect Claude Code and Claude Desktop |
 | `network-builder claude ["question"]` | Open Claude Code on your network |
 | `network-builder import <csv> [-p "goal"]` | Import or refresh connections, and optionally score a lens |
 | `network-builder -p "goal"` | Create a lens (or update stale scores), then open it |

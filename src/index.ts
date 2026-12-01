@@ -167,6 +167,32 @@ program
   });
 
 program
+  .command('update')
+  .description('update to the latest release and re-run setup (connects Claude Code and Claude Desktop); keeps your data')
+  .option('--agent', 'non-interactive, for Claude Code')
+  .action(async (opts: { agent?: boolean }) => {
+    if (process.platform !== 'darwin') {
+      console.error('`network-builder update` is for macOS. Elsewhere: npx -y github:lyonsv/network-builder@latest, then `claude mcp add -s user network-builder -- network-builder mcp`.');
+      process.exitCode = 1;
+      return;
+    }
+    const path = await import('node:path');
+    const { existsSync } = await import('node:fs');
+    const { packageRoot } = await import('./setup/checks');
+    const script = path.join(packageRoot(), 'install.sh');
+    if (!existsSync(script)) {
+      console.error(`install.sh is missing from ${packageRoot()}. Run: curl -fsSL https://raw.githubusercontent.com/lyonsv/network-builder/main/install.sh | bash`);
+      process.exitCode = 1;
+      return;
+    }
+    // the installer fetches the latest release into ~/.network-builder, rewrites the `network-builder` command, then
+    // hands over to `setup` (which skips what's done and registers the MCP server with Claude Code and Claude Desktop)
+    const { spawn } = await import('node:child_process');
+    const child = spawn('/bin/bash', [script, ...(opts.agent ? ['--agent'] : [])], { stdio: 'inherit' });
+    process.exitCode = await new Promise<number>((r) => child.on('exit', (c) => r(c ?? 1)));
+  });
+
+program
   .command('uninstall')
   .description('remove the app, the command, the Claude Code connection and skill (keeps your network data)')
   .option('--delete-data', 'also delete your network data (~/.network-builder)')

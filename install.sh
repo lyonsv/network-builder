@@ -25,7 +25,7 @@ Options (passed on to `network-builder setup`):
   --help                    this help
 
 Environment (testing): NETWORK_BUILDER_HOME, NB_ASSET_BASE, NB_BIN_DIR, NB_APPS_DIR, NB_SKILLS_DIR,
-NB_SKIP="claude mcp skill app dock extensions open rc"
+NB_SKIP="claude mcp desktop skill app dock extensions open rc"
 EOF
 }
 

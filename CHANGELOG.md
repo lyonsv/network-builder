@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
+- **`network-builder update`**: one step to the latest release, re-running setup (skips what's done). For a 0.6.0
+  install: `npx -y https://github.com/lyonsv/network-builder/releases/latest/download/network-builder.tgz update`.
 - **Claude Desktop**: `network-builder setup` now adds the MCP server to Claude Desktop as well as Claude Code (when the
   app is installed), and `network-builder uninstall` removes it. Manual config in docs/MCP.md. `NB_SKIP=desktop` skips it.
 - The MCP server reports the package version instead of a fixed 0.1.0.

@@ -4,6 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { Store } from '../db/store';
+import { packageVersion } from '../setup/checks';
 import { ahoyPaths, explorerExportFilename, toAhoyFiles, toExplorerCsv } from '../io/explorer-export';
 import { ensureDir, writeFileAtomic } from '../io/fs-utils';
 import { slugify } from '../io/output';
@@ -151,7 +152,7 @@ export function createNetworkMcpServer(opts: NetworkMcpOptions): { server: McpSe
     return ok(lines.join('\n'), { total: pg.total, count: pg.count, offset: pg.offset, has_more: pg.has_more, next_offset: pg.next_offset, people: items });
   };
 
-  const server = new McpServer({ name: 'network-builder', version: '0.1.0' }, { instructions: SERVER_INSTRUCTIONS });
+  const server = new McpServer({ name: 'network-builder', version: packageVersion() }, { instructions: SERVER_INSTRUCTIONS });
 
   // ------------------------------------------------------------------ READ
   server.registerTool(

@@ -20,7 +20,7 @@ export const CONNECTORS_URL = 'https://claude.ai/settings/connectors';
 const home = os.homedir();
 export const tildify = (f: string): string => (f.startsWith(home) ? `~${f.slice(home.length)}` : f);
 
-/** steps skipped via NB_SKIP="mcp app dock skill extensions claude open" (tests, unusual setups) */
+/** steps skipped via NB_SKIP="mcp desktop app dock skill extensions claude open" (tests, unusual setups) */
 export const skipped = (step: string): boolean => ` ${process.env.NB_SKIP ?? ''} `.includes(` ${step} `);
 
 /** the package root (holds package.json, skills/, extension/), from dist/ or src/setup/ */

@@ -38,6 +38,7 @@ import {
   type ChecklistItem,
   type SetupState,
 } from './checks';
+import { desktopConfigPath, desktopInstalled, desktopRegistered, registerDesktop, unregisterDesktop } from './claude-desktop';
 
 export interface SetupFlags {
   agent?: boolean;
@@ -205,6 +206,17 @@ async function stepConnectClaude(s: SetupState): Promise<void> {
       s.mcp.current = r.ok;
       if (r.ok) ok('Claude Code can read your network now (MCP server "network-builder", every project)');
       else warn(`Couldn't connect it: ${r.out.split('\n')[0]}\n  Try: claude mcp add -s user network-builder -- ${launcher.join(' ')} mcp`);
+    }
+  }
+  if (!skipped('desktop') && desktopInstalled()) {
+    if (desktopRegistered(launcher)) ok('Claude Desktop can read your network (MCP server "network-builder")');
+    else {
+      try {
+        registerDesktop(launcher);
+        ok('Claude Desktop can read your network now. Quit and reopen Claude Desktop to load it.');
+      } catch (e) {
+        warn(`Couldn't add it to Claude Desktop (${(e as Error).message}). Add "network-builder" to ${tildify(desktopConfigPath())} by hand: see docs/MCP.md`);
+      }
     }
   }
   if (!skipped('skill')) {
@@ -735,7 +747,7 @@ export async function runUninstall(flags: { deleteData?: boolean; yes?: boolean 
   const appPaths = [path.join(p0.appsDir, APP_NAME), path.join(home, 'Applications', APP_NAME)].filter((x) => existsSync(x));
   const wrapper = process.env.NB_LAUNCHER;
   const lines = [
-    'the Claude Code connection "network-builder" and the network-builder skill',
+    'the Claude Code and Claude Desktop connections "network-builder" and the network-builder skill',
     ...appPaths.map((a) => `${tildify(a)} and its Dock icon`),
     wrapper ? `the ${tildify(wrapper)} command and its PATH line in ~/.zshrc` : '',
     `the app runtime in ${tildify(path.join(p0.dataDir, 'runtime'))} and ${tildify(path.join(p0.dataDir, 'app'))}`,
@@ -746,6 +758,13 @@ export async function runUninstall(flags: { deleteData?: boolean; yes?: boolean 
     if (!(await confirm('Uninstall network-builder?', false))) return 0;
   } else say(`Removing:\n${lines.map((l) => `- ${l}`).join('\n')}`);
   if (!skipped('mcp')) await claudeRun(['mcp', 'remove', '-s', 'user', 'network-builder']);
+  if (!skipped('desktop')) {
+    try {
+      unregisterDesktop();
+    } catch {
+      /* unreadable config: leave it alone */
+    }
+  }
   rmSync(path.join(p0.skillsDir, 'network-builder'), { recursive: true, force: true });
   for (const a of appPaths) {
     try {

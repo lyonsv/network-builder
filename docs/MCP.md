@@ -1,4 +1,4 @@
-# Use your network from Claude Code (MCP)
+# Use your network from Claude Code and Claude Desktop (MCP)
 
 `network-builder mcp` runs a local [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. Add it to
 Claude Code, or to any MCP client, and you can ask things like:
@@ -37,6 +37,26 @@ The scope option `-s` decides where the server is available:
 - `user`: every project.
 - `local` (the default): just this project, private to you.
 - `project`: writes `.mcp.json` so you can share the setup with your team.
+
+### Claude Desktop
+
+`network-builder setup` adds the server to Claude Desktop too, when the app is installed. To do it by hand, add this to
+`~/Library/Application Support/Claude/claude_desktop_config.json` (Claude → Settings → Developer → Edit Config), then
+quit and reopen Claude Desktop. Use absolute paths, because Desktop starts servers without your shell's `PATH`
+(`which node` gives the first one):
+
+```json
+{
+  "mcpServers": {
+    "network-builder": {
+      "command": "/opt/homebrew/bin/node",
+      "args": ["/absolute/path/to/network-builder/dist/bin.js", "mcp"]
+    }
+  }
+}
+```
+
+`network-builder uninstall` removes the entry again. Skip the Desktop step with `NB_SKIP=desktop`.
 
 To use a different database, add `-e NETWORK_BUILDER_HOME=/path/to/folder`, or append `--db /path/network.db` after
 `mcp`. Check it's connected with `claude mcp list`, or `/mcp` inside Claude Code.

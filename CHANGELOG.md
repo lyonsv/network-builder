@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Claude Desktop**: `network-builder setup` now adds the MCP server to Claude Desktop as well as Claude Code (when the
+  app is installed), and `network-builder uninstall` removes it. Manual config in docs/MCP.md. `NB_SKIP=desktop` skips it.
+- The MCP server reports the package version instead of a fixed 0.1.0.
+
 ## 0.6.0
 
 **A one-paste setup a newcomer can follow, and an Ahoy pipeline that Claude builds for a few dollars.** Shaped by new-user

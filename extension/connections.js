@@ -65,6 +65,15 @@
     }
   });
 
+  // Stop from the popup reaches every LinkedIn tab this way, whichever one is running the export
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.liexportStop && running) cancelRequested = true;
+    });
+  } catch (e) {
+    /* extension was reloaded: this copy is orphaned */
+  }
+
   window.addEventListener('pagehide', () => {
     if (!running) return;
     // Best effort: the write may not finish before the page unloads; the

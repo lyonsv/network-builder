@@ -160,7 +160,9 @@ function renderConnections({ liexportState: s, liexportRows: rows }) {
   show($('cxMain'), onPage || rows.length > 0 || running);
 
   const count = s ? s.collected || rows.length : 0;
-  $('cxCount').textContent = s && s.mode === 'new' && s.newFound != null ? `${n(s.newFound)} new · ${n(count)} read` : n(count);
+  $('cxCount').textContent =
+    (s && s.mode === 'new' ? 'New connections: ' : s ? 'Full export: ' : '') +
+    (s && s.mode === 'new' && s.newFound != null ? `${n(s.newFound)} new · ${n(count)} read` : n(count));
   $('cxTotal').textContent = s && s.expectedTotal && s.newFound == null ? ` / ${n(s.expectedTotal)}` : '';
   $('cxBar').style.width = s && s.expectedTotal && s.newFound == null ? Math.min(100, (count / s.expectedTotal) * 100) + '%' : running ? '100%' : '0';
   $('cxPhase').textContent = cxSending ? 'Sending to Network Builder…' : stalled ? 'Stopped responding.' : s ? s.phase || '' : onPage ? 'Ready.' : 'Open your Connections page to export again.';
@@ -181,7 +183,7 @@ function renderConnections({ liexportState: s, liexportRows: rows }) {
 
   const warnings = (s && s.warnings) || [];
   $('cxWarnings').replaceChildren(...warnings.map((w) => Object.assign(document.createElement('li'), { textContent: w })));
-  show($('cxWarnings'), warnings.length > 0 && !running);
+  show($('cxWarnings'), warnings.length > 0);
 
   show($('cxStart'), !running);
   show($('cxFull'), !running && onPage);
@@ -256,11 +258,23 @@ const startExport = async (mode) => {
 $('cxStart').onclick = () => ($('cxStart').dataset.open ? openConnectionsPage() : startExport('new'));
 $('cxFull').onclick = () => startExport('full');
 $('cxStop').onclick = async () => {
-  try {
-    await toExportTab({ type: 'liexport:stop' });
-  } catch (e) {
-    cxError(`Couldn’t reach the LinkedIn tab to stop it (${e.message}). It may already have stopped.`);
-  }
+  $('cxStop').disabled = true;
+  $('cxPhase').textContent = 'Stopping…';
+  // every LinkedIn tab's export script listens for this key, so it reaches the run wherever it is
+  await chrome.storage.local.set({ liexportStop: Date.now() });
+  toExportTab({ type: 'liexport:stop' }).catch(() => {});
+  setTimeout(async () => {
+    const { liexportState: s, liexportRows: rows } = await cxStored();
+    if (s && s.status === 'running') {
+      // nothing answered (tab closed, or a copy left over from before an extension update): end it here
+      const n0 = (rows || []).length;
+      await chrome.storage.local.set({
+        liexportState: { ...s, status: 'cancelled', phase: 'Stopped.', decision: null, errorCode: 'CANCELLED',
+          error: `Stopped. ${n0.toLocaleString()} connections were kept: “Send to Network Builder” or “Download CSV” to use them.` },
+      });
+    }
+    $('cxStop').disabled = false;
+  }, 4000);
 };
 const decide = async (action) => {
   try {

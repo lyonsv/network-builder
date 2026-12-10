@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **One Chrome extension.** The connections exporter is now part of **Network Builder for LinkedIn**: click it on your
+  LinkedIn Connections page → **Get new connections** (reads newest first and stops after 20 people in a row that Network
+  Builder already has: seconds instead of minutes; new `GET /ext/known-connections`) or **Full export**. Paired with a running Network Builder, the connections go straight in
+  (new `POST /ext/import-connections`, the same merge as `network-builder import`) and their headlines are read in the
+  background; otherwise it downloads the CSV as before, and **Send to Network Builder** in the popup retries later.
+  Setup adds one extension instead of two and tells you to remove the old *LinkedIn Connections Exporter*.
+
 ## 0.6.1
 
 - **`network-builder update`**: one step to the latest release, re-running setup (skips what's done). For a 0.6.0

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Store } from '../src/db/store';
 import { inputHash } from '../src/db/hash';
 import { stablePortFor } from '../src/web/http-common';
-import { startExplorerServer, type AhoyCheckFn, type AhoyProposalFn, type DossierFn, type ExplorerServer, type OrgInferFn, type OrgResearchFn, type ScoreFn } from '../src/web/explorer-server';
+import { startExplorerServer, type EnrichFn, type AhoyCheckFn, type AhoyProposalFn, type DossierFn, type ExplorerServer, type OrgInferFn, type OrgResearchFn, type ScoreFn } from '../src/web/explorer-server';
 import { normalizeOrgResearch } from '../src/llm/org-research';
 import type { DossierRecord, ExplorerEvent, LensScore, Person } from '../src/types';
 
@@ -77,7 +77,7 @@ afterEach(async () => {
   dir = '';
 });
 
-async function setup(o: { dossierFn?: DossierFn; scoreFn?: ScoreFn; ahoyCheckFn?: AhoyCheckFn; ahoyProposalFn?: AhoyProposalFn; orgInferFn?: OrgInferFn; orgResearchFn?: OrgResearchFn; backoffMs?: number[]; concurrency?: { light: number; deep: number }; heartbeatMs?: number; rerankTop?: number } = {}) {
+async function setup(o: { dossierFn?: DossierFn; scoreFn?: ScoreFn; ahoyCheckFn?: AhoyCheckFn; ahoyProposalFn?: AhoyProposalFn; orgInferFn?: OrgInferFn; orgResearchFn?: OrgResearchFn; enrichFn?: EnrichFn; backoffMs?: number[]; concurrency?: { light: number; deep: number }; heartbeatMs?: number; rerankTop?: number } = {}) {
   dir = mkdtempSync(path.join(os.tmpdir(), 'nb-explorer-'));
   store = Store.open(path.join(dir, 'network.db'));
   store.upsertPeople(
@@ -98,6 +98,7 @@ async function setup(o: { dossierFn?: DossierFn; scoreFn?: ScoreFn; ahoyCheckFn?
     ahoyProposalFn: o.ahoyProposalFn,
     orgInferFn: o.orgInferFn,
     orgResearchFn: o.orgResearchFn,
+    enrichFn: o.enrichFn,
     backoffMs: o.backoffMs,
     concurrency: o.concurrency,
     heartbeatMs: o.heartbeatMs,
@@ -604,6 +605,54 @@ describe('accounts + Chrome extension API', () => {
     // rotating the pairing invalidates the old code
     await req('POST', `${base}/api/ext/pair`, { token, body: { rotate: true } });
     expect((await ext('GET', '/ext/ping', { capture: cap })).status).toBe(401);
+  });
+
+  it('connections export: POST /ext/import-connections merges like `import`, then profiles headlines', async () => {
+    const enriched: string[][] = [];
+    const enrichFn = (async (people: any[]) => {
+      enriched.push(people.map((x) => x.fullName));
+      return people;
+    }) as unknown as EnrichFn;
+    const { base, token, events } = await setup({ enrichFn });
+    const cap = JSON.parse(Buffer.from((await req('POST', `${base}/api/ext/pair`, { token, body: {} })).json.code.slice(4), 'base64url').toString()).t;
+    const send = (body: unknown, capture = cap) =>
+      req('POST', `${base}/ext/import-connections`, { body, headers: { 'X-NB-Capture': capture, Origin: EXT_ORIGIN } });
+
+    // the CSV the extension builds (connections-lib.js), exactly as it sends it
+    await import(new URL('../extension/connections-lib.js', import.meta.url).href);
+    const L = (globalThis as any).LIExport;
+    const rows = [
+      { name: 'Dana New', title: 'CMO at Acme', connectedDate: '2026-12-01', connectedDateApproximate: false, connectedText: 'Connected on December 1, 2026', profileUrl: 'https://www.linkedin.com/in/dana-new/' },
+      { name: 'Eli Fresh', title: '=Founder', connectedDate: '2026-11-20', connectedDateApproximate: true, connectedText: 'Connected 3 weeks ago', profileUrl: 'https://www.linkedin.com/in/eli-fresh/' },
+    ];
+    expect((await send({ csv: L.toCsv(rows) }, 'wrong')).status).toBe(401);
+    const r = await send({ csv: L.toCsv(rows) });
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ ok: true, received: 2, added: 2, updated: 0, total: 5 });
+    expect(events.some((e) => e.type === 'notice' && /Added 2 new connections/.test((e as any).message))).toBe(true);
+    const st = await req('GET', `${base}/api/state`, { token });
+    const dana = st.json.people.find((x: any) => x.fullName === 'Dana New');
+    expect(dana).toMatchObject({ title: 'CMO at Acme', url: 'https://www.linkedin.com/in/dana-new/' });
+
+    // again, with a new title: nothing duplicated, the title refreshed
+    const again = await send({ csv: L.toCsv([{ ...rows[0], title: 'CEO at Acme' }]) });
+    expect(again.json).toMatchObject({ received: 1, added: 0, updated: 1, total: 5 });
+    await new Promise((res) => setTimeout(res, 50));
+    expect(enriched).toEqual([['Dana New', 'Eli Fresh'], ['Dana New']]);
+    expect((await req('GET', `${base}/api/state`, { token })).json.people.find((x: any) => x.fullName === 'Dana New').title).toBe('CEO at Acme');
+
+    // "Get new connections": who Network Builder already has, as decoded lower-case profile slugs
+    const known = await req('GET', `${base}/ext/known-connections`, { headers: { 'X-NB-Capture': cap, Origin: EXT_ORIGIN } });
+    expect(known.json.slugs).toEqual(expect.arrayContaining(['aaa', 'dana-new', 'eli-fresh']));
+    const set = new Set<string>(known.json.slugs);
+    // newest first: two new people, then a run of known ones → stop after the run
+    const list = ['zed-newest', 'yan-new', 'dana-new', 'eli-fresh', 'aaa', 'Dana-New'].map((x) => ({ profileUrl: `https://www.linkedin.com/in/${x}/` }));
+    expect(L.knownRunEnd(list, set, 3)).toBe(5);
+    expect(L.knownRunEnd(list.slice(0, 4), set, 3)).toBe(-1);
+    expect(L.profileSlug('https://www.linkedin.com/in/J%C3%B6rg-X/')).toBe('jörg-x');
+
+    expect((await send({ csv: '' })).status).toBe(400);
+    expect((await send({ csv: 'Foo,Bar\n1,2\n' })).status).toBe(400);
   });
 
   it('list walk: POST /ext/capture-list → light contacts, anonymous rows, headcounts; idempotent, capped, never in the network', async () => {

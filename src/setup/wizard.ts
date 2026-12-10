@@ -18,7 +18,6 @@ import {
   APP_NAME,
   CONNECTIONS_URL,
   CONNECTORS_URL,
-  EXPORTER_REPO,
   LINKEDIN_EXPORT_URL,
   REPO,
   appVersion,
@@ -313,31 +312,14 @@ async function stepApp(s: SetupState): Promise<void> {
 }
 
 async function refreshExtensions(): Promise<void> {
-  const { exporterDir, captureDir, extDir } = paths();
+  const { extensionDir, extDir } = paths();
   mkdirSync(extDir, { recursive: true });
   const src = path.join(packageRoot(), 'extension');
-  if (existsSync(path.join(src, 'manifest.json'))) {
-    rmSync(captureDir, { recursive: true, force: true });
-    cpSync(src, captureDir, { recursive: true });
-  }
-  const tmp = mkdtempSync(path.join(os.tmpdir(), 'nb-ext-'));
-  try {
-    const tgz = path.join(tmp, 'x.tgz');
-    if (await download(`https://codeload.github.com/${EXPORTER_REPO}/tar.gz/refs/heads/main`, tgz)) {
-      mkdirSync(path.join(tmp, 'x'));
-      execFileSync('tar', ['-xzf', tgz, '-C', path.join(tmp, 'x'), '--strip-components', '1']);
-      if (existsSync(path.join(tmp, 'x', 'manifest.json'))) {
-        // replace the contents in place: Chrome keeps pointing at this folder
-        mkdirSync(exporterDir, { recursive: true });
-        for (const f of readdirSync(exporterDir)) rmSync(path.join(exporterDir, f), { recursive: true, force: true });
-        cpSync(path.join(tmp, 'x'), exporterDir, { recursive: true });
-      }
-    }
-  } catch {
-    /* keep what's there */
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
+  if (!existsSync(path.join(src, 'manifest.json'))) return;
+  // replace the contents in place: Chrome keeps pointing at this folder
+  mkdirSync(extensionDir, { recursive: true });
+  for (const f of readdirSync(extensionDir)) rmSync(path.join(extensionDir, f), { recursive: true, force: true });
+  cpSync(src, extensionDir, { recursive: true });
 }
 
 /** Walk the person through Load unpacked for one folder and notice when Chrome has it. */
@@ -385,13 +367,14 @@ async function stepExtensions(s: SetupState): Promise<void> {
   if (skipped('extensions')) return;
   step('Chrome');
   await refreshExtensions();
-  const { exporterDir, captureDir } = paths();
-  s.chrome.exporter = chromeHasExtension(exporterDir);
-  s.chrome.capture = chromeHasExtension(captureDir);
-  if (!interactive) return ok(`Extensions ready in ${tildify(path.dirname(exporterDir))}`);
+  const { extensionDir } = paths();
+  s.chrome.extension = chromeHasExtension(extensionDir);
+  if (!interactive) return ok(`Extension ready in ${tildify(extensionDir)}`);
   if (!chromeInstalled()) return warn('Google Chrome is not installed. You can still import LinkedIn\'s own export (next step), or install Chrome from https://www.google.com/chrome/ and run setup again.');
-  if (s.chrome.exporter) ok('LinkedIn Connections Exporter is in Chrome');
-  if (s.chrome.capture) ok('Network Builder for LinkedIn (profile capture) is in Chrome');
+  if (s.chrome.extension) ok('Network Builder for LinkedIn is in Chrome (reload it in chrome://extensions to pick up this update)');
+  if (s.chrome.legacyExporter) {
+    warn('"LinkedIn Connections Exporter" is no longer needed: Network Builder for LinkedIn exports connections now. Remove it in chrome://extensions.');
+  }
 }
 
 /** newest likely connections file in Downloads (export CSV, LinkedIn's Connections.csv, or LinkedIn's data-export zip) */
@@ -543,15 +526,16 @@ async function stepConnections(s: SetupState, watchMinutes?: number): Promise<vo
       warn("Chrome isn't installed. Use LinkedIn's own export instead, or install Chrome and run setup again.");
       return;
     }
-    const { exporterDir } = paths();
-    info('This extension reads your Connections page and saves a CSV. It runs only when you click it and sends nothing anywhere.');
-    s.chrome.exporter = await loadUnpacked(exporterDir, 'LinkedIn Connections Exporter');
+    const { extensionDir } = paths();
+    info('This extension reads your Connections page when you click it, and saves a CSV (or, once paired, sends it straight to Network Builder on this Mac). It sends nothing anywhere else.');
+    s.chrome.extension = await loadUnpacked(extensionDir, 'Network Builder for LinkedIn');
     openUrl(CONNECTIONS_URL, true);
     p.note(
       [
         `LinkedIn's ${pc.bold('Connections')} page just opened (log in if asked).`,
-        `1. Click the ${pc.bold('🧩 puzzle piece')} in Chrome's toolbar → ${pc.bold('LinkedIn Connections Exporter')} → ${pc.bold('Start export')}.`,
+        `1. Click the ${pc.bold('🧩 puzzle piece')} in Chrome's toolbar → ${pc.bold('Network Builder for LinkedIn')} → ${pc.bold('Full export')}.`,
         `2. ${pc.bold('Keep that tab in front')} while it scrolls. It downloads a CSV when it's done.`,
+        pc.dim('   (If the extension is already paired with the Network Builder app, they go straight into the app instead.)'),
         pc.dim('   Paused around 1,900? Choose "Pause 60s & retry". A LinkedIn security check? Stop and try tomorrow.'),
       ].join('\n'),
       'Export your connections',
@@ -703,8 +687,8 @@ export async function runSetup(flags: SetupFlags): Promise<number> {
     say(`\n${renderChecklist(items)}`);
     say('\nNEXT STEPS FOR THE HUMAN (walk them through one at a time):');
     for (const i of pending) say(`- ${i.todo}`);
-    if (!s.chrome.exporter && s.people === 0) {
-      say(`- To add the exporter: copy the folder path to the clipboard (printf '%s' "${s.chrome.exporterDir}" | pbcopy), open chrome://extensions, then they turn on Developer mode → Load unpacked → ⌘⇧G → ⌘V → Enter → Select.`);
+    if (!s.chrome.extension && s.people === 0) {
+      say(`- To add the extension: copy the folder path to the clipboard (printf '%s' "${s.chrome.extensionDir}" | pbcopy), open chrome://extensions, then they turn on Developer mode → Load unpacked → ⌘⇧G → ⌘V → Enter → Select.`);
     }
     if (s.people === 0) say(`- When they have started the export, run: ${CMD} setup --agent --watch-downloads 30   (waits for the file in Downloads and imports it)`);
     say('- Then they restart Claude Code (type /exit, then `claude --continue`) so it loads network-builder.');

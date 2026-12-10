@@ -120,8 +120,9 @@ the app, or an account plan for the top companies (`network_create_account` + `n
 - **Account-based campaign for one company:** `network_get_account` → plan → save it to the brief with
   `network_update_account` (`brief_mode: "append"`) after asking.
 - **Export:** `network_export` with preset `crm`, `full` or `ahoy` (CSVs in `~/.network-builder/outputs`).
-- **Refresh connections:** they export again with the Chrome exporter; then
-  `network-builder import ~/Downloads/linkedin-connections-<date>.csv --no-serve 2>&1 | tail -15`, and
+- **Refresh connections:** they open LinkedIn's Connections page and click the Network Builder Chrome extension →
+  **Get new connections** (stops at people already in Network Builder; **Full export** re-reads everyone). Paired with a running app, it imports straight in (headlines are read automatically); otherwise it
+  downloads a CSV: `network-builder import ~/Downloads/linkedin-connections-<date>.csv --no-serve 2>&1 | tail -15`. Then
   `network-builder lens rescore <lens> --stale -y` for lenses they care about (cheap: only changed people).
 
 ## Setup (not installed, or something's broken)

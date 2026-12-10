@@ -1043,7 +1043,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
   <form method="dialog" class="dlg">
     <h3>Add people from LinkedIn</h3>
     <div class="ext-status" id="extStatus" hidden></div>
-    <p>The Network Builder Chrome extension puts a <b>＋ Network Builder</b> button on LinkedIn profiles. One click files the person — with their full profile — under an account here. It only reads the profile you’re viewing, when you click.</p>
+    <p>The Network Builder Chrome extension exports your LinkedIn connections straight into Network Builder (click it on your Connections page → <b>Get new connections</b>), and puts a <b>＋ Network Builder</b> button on LinkedIn profiles to file someone, with their full profile, under an account here. It only reads LinkedIn pages when you click.</p>
     <ol>
       <li>Install it once: open <code>chrome://extensions</code>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and choose <span id="extDir"></span>.</li>
       <li>Click the extension’s icon (pin it from the 🧩 menu) and paste this pairing code:</li>
@@ -2639,7 +2639,7 @@ body.mode-accounts main.wrap, body.mode-accounts #selbar { display: none !import
         h('p', { text: 'Import your LinkedIn connections to start. Two ways to get the file:' }),
         h('ol', null,
           h('li', null, 'LinkedIn → Settings → Data privacy → ', h('b', { text: 'Get a copy of your data' }), ' → Connections (arrives by email, usually within minutes).'),
-          h('li', null, 'Or the LinkedIn connections exporter Chrome extension, which saves a CSV straight away.')),
+          h('li', null, 'Or the Network Builder Chrome extension: on your LinkedIn Connections page click it → Full export. Paired with this app, it imports them straight away.')),
         h('p', null, 'Then run ', h('code', { class: 'kbd', text: 'network-builder import <file.csv>' }), ' — or File → Import in the Network Builder app — and reload this page.')]);
       return;
     }

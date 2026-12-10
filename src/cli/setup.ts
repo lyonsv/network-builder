@@ -6,7 +6,6 @@ import { estimateLensUsd } from '../llm/lens';
 import { promptForCsv } from './interactive';
 import { formatUsd } from './ui';
 
-export const EXPORTER_URL = 'https://github.com/lyonsv/chrome-linkedin-connections-exporter';
 /** measured: headline profiles ≈ $0.39 per 2,075 people */
 const PROFILE_USD_PER_PERSON = 0.0002;
 
@@ -71,9 +70,8 @@ function howToGetConnections(): void {
   p.note(
     [
       `${pc.bold('Option A — Chrome extension (minutes, includes connection dates)')}`,
-      `  ${pc.cyan(EXPORTER_URL)}`,
-      '  Load it unpacked (chrome://extensions → Developer mode → Load unpacked), open your',
-      '  LinkedIn connections page, click the extension → Start export. Saves a CSV to Downloads.',
+      '  Run `network-builder setup`: it adds the Network Builder extension to Chrome. Then open your',
+      '  LinkedIn connections page, click the extension → Full export. Saves a CSV to Downloads.',
       '',
       `${pc.bold("Option B — LinkedIn's own export (arrives by email, includes company)")}`,
       '  LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',

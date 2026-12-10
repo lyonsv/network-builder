@@ -11,7 +11,6 @@ import { execa } from 'execa';
 import { DEFAULT_DB_PATH, REPORTS_ROOT } from '../types';
 
 export const REPO = 'lyonsv/network-builder';
-export const EXPORTER_REPO = 'lyonsv/chrome-linkedin-connections-exporter';
 export const APP_NAME = 'Network Builder.app';
 export const CONNECTIONS_URL = 'https://www.linkedin.com/mynetwork/invite-connect/connections/';
 export const LINKEDIN_EXPORT_URL = 'https://www.linkedin.com/mypreferences/d/download-my-data';
@@ -52,8 +51,10 @@ export interface Paths {
   dataDir: string;
   dbPath: string;
   extDir: string;
-  exporterDir: string;
-  captureDir: string;
+  /** the Network Builder Chrome extension (connections export + profile capture), copied from the package */
+  extensionDir: string;
+  /** where setup used to put the separate "LinkedIn Connections Exporter" (merged into the extension in 0.7.0) */
+  legacyExporterDir: string;
   appsDir: string;
   skillsDir: string;
   /** the command Claude Code should run for the MCP server (the installer's launcher when there is one) */
@@ -74,8 +75,8 @@ export function paths(env: NodeJS.ProcessEnv = process.env): Paths {
     dataDir: REPORTS_ROOT,
     dbPath: DEFAULT_DB_PATH,
     extDir,
-    exporterDir: path.join(extDir, 'linkedin-connections-exporter'),
-    captureDir: path.join(extDir, 'network-builder'),
+    extensionDir: path.join(extDir, 'network-builder'),
+    legacyExporterDir: path.join(extDir, 'linkedin-connections-exporter'),
     appsDir,
     skillsDir: env.NB_SKILLS_DIR || path.join(home, '.claude', 'skills'),
     launcher,
@@ -152,7 +153,8 @@ export interface SetupState {
   ahoy: { connected: boolean };
   skill: { installed: boolean; current: boolean; path: string };
   app: { supported: boolean; installed: boolean; version?: string; path: string };
-  chrome: { installed: boolean; exporter: boolean; capture: boolean; exporterDir: string; captureDir: string };
+  /** extension = Network Builder for LinkedIn is loaded; legacyExporter = the old separate exporter still is */
+  chrome: { installed: boolean; extension: boolean; extensionDir: string; legacyExporter: boolean };
   people: number;
   dataDir: string;
 }
@@ -222,10 +224,9 @@ export async function collectState(opts: { ahoy?: boolean } = {}): Promise<Setup
     app: { supported: isAppleSilicon(), installed: appInstalled, version: appInstalled ? appVersion(appPath) : undefined, path: appPath },
     chrome: {
       installed: chromeInstalled(),
-      exporter: chromeHasExtension(p.exporterDir),
-      capture: chromeHasExtension(p.captureDir),
-      exporterDir: p.exporterDir,
-      captureDir: p.captureDir,
+      extension: chromeHasExtension(p.extensionDir),
+      extensionDir: p.extensionDir,
+      legacyExporter: chromeHasExtension(p.legacyExporterDir),
     },
     people: await peopleCount(p.dbPath),
     dataDir: p.dataDir,
@@ -273,9 +274,9 @@ export function checklist(s: SetupState): ChecklistItem[] {
       id: 'people',
       label: s.people ? `${s.people.toLocaleString('en')} connections imported` : 'Your LinkedIn connections imported',
       done: s.people > 0,
-      todo: s.chrome.exporter
-        ? `Export them: open ${CONNECTIONS_URL}, click the exporter → Start export, then \`network-builder setup\` imports the file.`
-        : 'Add the connections exporter to Chrome and export them: run `network-builder setup`.',
+      todo: s.chrome.extension
+        ? `Export them: open ${CONNECTIONS_URL}, click Network Builder in Chrome's toolbar → Full export, then \`network-builder setup\` imports the file.`
+        : 'Add the Network Builder extension to Chrome and export them: run `network-builder setup`.',
     },
     {
       id: 'ahoy',
@@ -284,11 +285,11 @@ export function checklist(s: SetupState): ChecklistItem[] {
       todo: `Connect it: ${CONNECTORS_URL} → Ahoy → Connect (same Claude account), then restart Claude Code.`,
     },
     {
-      id: 'capture',
-      label: 'Profile capture extension (optional)',
-      done: s.chrome.capture,
+      id: 'extension',
+      label: 'Network Builder Chrome extension (exports new connections, maps target companies)',
+      done: s.chrome.extension,
       optional: true,
-      todo: `For mapping target companies later: Load unpacked ${tildify(s.chrome.captureDir)} in chrome://extensions.`,
+      todo: `Load unpacked ${tildify(s.chrome.extensionDir)} in chrome://extensions.`,
     },
   ];
   return items;

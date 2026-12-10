@@ -128,3 +128,185 @@ $('retryAll').onclick = async () => {
 
 render();
 send({ type: 'test' }).then(render);
+
+/* ---------- Your connections: export from LinkedIn's Connections page (connections.js) ---------- */
+const CONNECTIONS_URL = 'https://www.linkedin.com/mynetwork/invite-connect/connections/';
+const STALL_MS = 45000; // no heartbeat for this long while "running" = the LinkedIn tab stopped (closed, reloaded…)
+let cxTab = null;
+let cxOnPage = false; // set at popup open: tab URL if Chrome shows it, else the page's own answer
+let cxSending = false;
+
+const isConnectionsPage = (url) => /^https:\/\/www\.linkedin\.com\/mynetwork\/invite-connect\/connections/.test(url || '');
+const cxStored = () => chrome.storage.local.get(['liexportState', 'liexportRows']);
+const show = (el, on) => (el.hidden = !on);
+const n = (x) => Number(x || 0).toLocaleString();
+
+function deliveryText(d, count) {
+  if (!d) return '';
+  if (d.imported) {
+    return `Sent ${n(count)} connections to Network Builder: ${n(d.added)} new, ${n(d.updated)} already there` +
+      `${d.total ? ` (${n(d.total)} in your network)` : ''}. ${d.added ? 'Their headlines are being read in the app now.' : ''}`;
+  }
+  return `Couldn’t send them to Network Builder: ${d.message}` + (d.downloaded ? ' A CSV was downloaded instead. Start Network Builder and click “Send to Network Builder”, or import the CSV with File → Import Connections CSV…' : '');
+}
+
+function renderConnections({ liexportState: s, liexportRows: rows }) {
+  rows = rows || [];
+  s = s || null;
+  const stalled = s && s.status === 'running' && Date.now() - (s.heartbeat || 0) > STALL_MS;
+  const running = s && s.status === 'running' && !stalled;
+  const onPage = cxOnPage;
+  show($('cxAway'), !onPage && !rows.length && !running);
+  show($('cxMain'), onPage || rows.length > 0 || running);
+
+  const count = s ? s.collected || rows.length : 0;
+  $('cxCount').textContent = s && s.mode === 'new' && s.newFound != null ? `${n(s.newFound)} new · ${n(count)} read` : n(count);
+  $('cxTotal').textContent = s && s.expectedTotal && s.newFound == null ? ` / ${n(s.expectedTotal)}` : '';
+  $('cxBar').style.width = s && s.expectedTotal && s.newFound == null ? Math.min(100, (count / s.expectedTotal) * 100) + '%' : running ? '100%' : '0';
+  $('cxPhase').textContent = cxSending ? 'Sending to Network Builder…' : stalled ? 'Stopped responding.' : s ? s.phase || '' : onPage ? 'Ready.' : 'Open your Connections page to export again.';
+
+  let err = null;
+  if (stalled) {
+    err = `The export stopped responding (no update for ${Math.round((Date.now() - s.heartbeat) / 1000)}s): the LinkedIn tab was probably closed, reloaded or navigated away. ${n(rows.length)} connections were saved here.`;
+  } else if (s && s.error && s.status !== 'running') err = s.error;
+  const d = s && s.delivery;
+  if (d && !d.imported && !running) err = (err ? err + ' ' : '') + deliveryText(d, rows.length);
+  $('cxError').textContent = err || '';
+  show($('cxError'), !!err);
+
+  let ok = d && d.imported && !running ? deliveryText(d, rows.length) : s && s.status === 'done' && !d ? `Done: ${n(rows.length)} connections.` : '';
+  if (ok && s && s.stoppedAtKnown) ok = `Found ${n(s.newFound)} new connection${s.newFound === 1 ? '' : 's'} (stopped at people you already have). ` + ok;
+  $('cxOk').textContent = ok;
+  show($('cxOk'), !!ok);
+
+  const warnings = (s && s.warnings) || [];
+  $('cxWarnings').replaceChildren(...warnings.map((w) => Object.assign(document.createElement('li'), { textContent: w })));
+  show($('cxWarnings'), warnings.length > 0 && !running);
+
+  show($('cxStart'), !running);
+  show($('cxFull'), !running && onPage);
+  $('cxStart').textContent = 'Get new connections';
+  $('cxStart').disabled = !onPage;
+  $('cxFull').disabled = !onPage;
+  show($('cxStop'), running);
+  show($('cxSend'), rows.length > 0 && !running && !(d && d.imported));
+  $('cxSend').disabled = cxSending;
+  show($('cxDownload'), rows.length > 0 && !running);
+  show($('cxHint'), running || (onPage && !s));
+  show($('cxDiag'), !!s && (s.status === 'error' || s.status === 'incomplete' || stalled || warnings.length > 0));
+
+  const decision = running ? s.decision : null;
+  show($('cxDecision'), !!decision);
+  show($('cxWait'), decision === 'prompt');
+  $('cxFinish').textContent = decision === 'countdown' ? 'Stop now and keep what’s collected' : 'Stop and keep what’s collected';
+  if (!onPage && !running && rows.length) {
+    // offer the way back to the page for the next run
+    $('cxStart').disabled = false;
+    $('cxStart').textContent = 'Open my Connections page';
+    $('cxStart').dataset.open = '1';
+  } else delete $('cxStart').dataset.open;
+}
+
+const cxRefresh = async () => renderConnections(await cxStored());
+
+async function exportTabId() {
+  const { liexportTabId } = await chrome.storage.local.get('liexportTabId');
+  return liexportTabId || (cxTab && cxTab.id);
+}
+async function toExportTab(message) {
+  return chrome.tabs.sendMessage(await exportTabId(), message);
+}
+function cxError(text) {
+  $('cxError').textContent = text;
+  show($('cxError'), true);
+}
+/** is the LinkedIn tab's connections script there? (missing when the tab was open before the extension was updated) */
+async function pingConnections() {
+  try {
+    const r = await chrome.tabs.sendMessage(cxTab.id, { type: 'liexport:ping' });
+    return r && r.ok ? r : null;
+  } catch {
+    return null;
+  }
+}
+async function ensureConnectionsScript() {
+  if (!(await pingConnections())) throw new Error('the LinkedIn tab needs a reload after the extension was installed or updated: reload it, then try again');
+}
+async function openConnectionsPage() {
+  if (cxTab && (await pingConnections())) await chrome.tabs.update(cxTab.id, { url: CONNECTIONS_URL }); // a LinkedIn tab
+  else await chrome.tabs.create({ url: CONNECTIONS_URL });
+  window.close();
+}
+
+$('cxOpen').onclick = openConnectionsPage;
+const startExport = async (mode) => {
+  $('cxStart').disabled = true;
+  $('cxFull').disabled = true;
+  try {
+    await ensureConnectionsScript();
+    const r = await chrome.tabs.sendMessage(cxTab.id, { type: 'liexport:start', mode });
+    if (!r || !r.ok) throw new Error((r && r.error) || 'The page did not respond.');
+    await chrome.storage.local.set({ liexportTabId: cxTab.id });
+  } catch (e) {
+    cxError(`Couldn’t start the export: ${e.message}.`);
+    $('cxStart').disabled = false;
+    $('cxFull').disabled = false;
+  }
+};
+$('cxStart').onclick = () => ($('cxStart').dataset.open ? openConnectionsPage() : startExport('new'));
+$('cxFull').onclick = () => startExport('full');
+$('cxStop').onclick = async () => {
+  try {
+    await toExportTab({ type: 'liexport:stop' });
+  } catch (e) {
+    cxError(`Couldn’t reach the LinkedIn tab to stop it (${e.message}). It may already have stopped.`);
+  }
+};
+const decide = async (action) => {
+  try {
+    const r = await toExportTab({ type: 'liexport:decision', action });
+    if (!r || !r.ok) throw new Error((r && r.error) || 'The page did not respond.');
+  } catch (e) {
+    cxError(`Couldn’t reach the LinkedIn tab (${e.message}). Use the buttons on the LinkedIn page instead.`);
+  }
+};
+$('cxWait').onclick = () => decide('wait');
+$('cxFinish').onclick = () => decide('finish');
+$('cxSend').onclick = async () => {
+  const { liexportState: s, liexportRows: rows } = await cxStored();
+  if (!rows || !rows.length) return;
+  cxSending = true;
+  await cxRefresh();
+  const r = await LIExport.sendToNetworkBuilder(rows);
+  cxSending = false;
+  await chrome.storage.local.set({ liexportState: { ...(s || {}), delivery: r } });
+  await cxRefresh();
+  render(); // connection pill
+};
+$('cxDownload').onclick = async () => {
+  const { liexportState: s, liexportRows: rows } = await cxStored();
+  if (!rows || !rows.length) return;
+  const partial = !s || s.status !== 'done';
+  const url = URL.createObjectURL(new Blob([LIExport.toCsv(rows)], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `linkedin-connections-${LIExport.toIsoDate(new Date())}${partial ? '-PARTIAL' : ''}.csv` });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
+$('cxDiag').onclick = async () => {
+  const { liexportState: s, liexportRows: rows } = await cxStored();
+  const diag = { extensionVersion: chrome.runtime.getManifest().version, userAgent: navigator.userAgent, tabUrl: cxTab && cxTab.url, state: s, rowCount: (rows || []).length };
+  await navigator.clipboard.writeText(JSON.stringify(diag, null, 2));
+  $('cxDiag').textContent = 'Copied';
+};
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && (changes.liexportState || changes.liexportRows)) cxRefresh();
+});
+(async () => {
+  [cxTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  cxOnPage = Boolean(cxTab && (isConnectionsPage(cxTab.url) || (await pingConnections())?.onConnectionsPage));
+  await cxRefresh();
+  setInterval(cxRefresh, 5000); // so stall detection shows without storage changes
+})();

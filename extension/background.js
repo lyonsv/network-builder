@@ -1,5 +1,6 @@
 /* Network Builder for LinkedIn — background service worker.
  *
+ * Also relays connections exports (connections.js) to POST /ext/import-connections.
  * Talks to the local Network Builder explorer (http://127.0.0.1:<port>/ext/*) with the capture token from pairing.
  * Captures that can't be delivered (app not running, not paired, server error) wait in a queue in chrome.storage and
  * are sent automatically once the app answers. Nothing here calls any AI or any service other than your own machine.
@@ -248,6 +249,21 @@ const handlers = {
   // and shows the error. No windows or tabs are opened for lists — the walk runs only in the tab you are looking at.
   async captureList({ body }) {
     const r = await call('/ext/capture-list', { method: 'POST', body });
+    if (r.ok) await setStatus({ kind: 'ok', message: 'Connected' });
+    else if (r.kind === 'offline' || r.kind === 'unpaired') await setStatus({ kind: r.kind, message: r.message });
+    return r;
+  },
+  // connections exported from the user's own Connections page (connections.js / popup), as CSV chunks. Not queued:
+  // on failure the export downloads a CSV instead, and the popup offers "Send to Network Builder" again.
+  // profile slugs already in Network Builder, for "Get new connections" (stops at the first run of known people)
+  async knownConnections() {
+    const r = await call('/ext/known-connections');
+    if (r.ok) await setStatus({ kind: 'ok', message: 'Connected' });
+    else if (r.kind === 'offline' || r.kind === 'unpaired') await setStatus({ kind: r.kind, message: r.message });
+    return r;
+  },
+  async importConnections({ body }) {
+    const r = await call('/ext/import-connections', { method: 'POST', body });
     if (r.ok) await setStatus({ kind: 'ok', message: 'Connected' });
     else if (r.kind === 'offline' || r.kind === 'unpaired') await setStatus({ kind: r.kind, message: r.message });
     return r;

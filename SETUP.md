@@ -17,19 +17,19 @@ curl -fsSL https://raw.githubusercontent.com/lyonsv/network-builder/main/install
 ```
 
 About a minute. It installs everything automatic (Node.js, the `network-builder` command, the MCP server, the skill, the
-desktop app in Applications and the Dock, the Chrome extension folders), checks Claude Code and Ahoy, and ends with a
+desktop app in Applications and the Dock, the Chrome extension folder), checks Claude Code and Ahoy, and ends with a
 checklist and **NEXT STEPS FOR THE HUMAN**. Work through those below. It's safe to run again; if a step fails, fix the
 cause it names and re-run it.
 
 The command lives at `~/.local/bin/network-builder` (use the full path: this shell may not have it on PATH yet).
 `~/.local/bin/network-builder setup --status` shows the checklist at any time (`--json` for machine-readable).
 
-## 2. Add the connections exporter to Chrome (them)
+## 2. Add the Network Builder extension to Chrome (them)
 
 Run this for them first (it copies the folder path and opens Chrome's Extensions page):
 
 ```bash
-printf '%s' "$HOME/.network-builder/extensions/linkedin-connections-exporter" | pbcopy
+printf '%s' "$HOME/.network-builder/extensions/network-builder" | pbcopy
 open -a "Google Chrome" "chrome://extensions"
 ```
 
@@ -41,7 +41,7 @@ Then tell them, as one message:
 > 2. Click **Load unpacked**.
 > 3. Press **⌘ Shift G**, then **⌘ V** (I copied the folder for you), then **Enter** and **Select**.
 >
-> Tell me when "LinkedIn Connections Exporter" shows up.
+> Tell me when "Network Builder for LinkedIn" shows up.
 
 Check with `--status` (it reads Chrome's settings; give Chrome a few seconds).
 **No Chrome, or a work Chrome that blocks Developer mode?** Use LinkedIn's own export instead: `open
@@ -55,7 +55,7 @@ open -a "Google Chrome" "https://www.linkedin.com/mynetwork/invite-connect/conne
 ```
 
 > LinkedIn's Connections page just opened (log in if it asks).
-> Click the 🧩 puzzle piece in Chrome's toolbar → **LinkedIn Connections Exporter** → **Start export**, and keep that
+> Click the 🧩 puzzle piece in Chrome's toolbar → **Network Builder for LinkedIn** → **Full export**, and keep that
 > tab in front while it scrolls (about a minute per 500 connections). It downloads a file when it's done.
 > If it pauses around 1,900, choose "Pause 60s & retry". If LinkedIn shows a security check, stop and try tomorrow.
 
@@ -95,5 +95,5 @@ Open the app for them: `open -a "Network Builder"`.
 | "Claude Code is not logged in" | They run `claude auth login` in Terminal. |
 | The app won't open, or macOS says it's damaged | `xattr -dr com.apple.quarantine "/Applications/Network Builder.app"`, then open it. |
 | Intel Mac | No desktop app; `network-builder` opens the same app in the browser. |
-| The exporter finds no connections | LinkedIn must be in English; reload the Connections page and start again. |
+| The export finds no connections | LinkedIn must be in English; reload the Connections page and start again. |
 | LinkedIn security check | Stop for a day. Don't retry repeatedly. |

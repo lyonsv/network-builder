@@ -40,23 +40,24 @@ Mac, in `~/.network-builder`.
 
 Terminal asks **"How do you want to get your connections?"**. Press **Enter** (Chrome extension).
 
-**a. Add the exporter to Chrome.** Chrome opens its Extensions page by itself.
+**a. Add the Network Builder extension to Chrome.** Chrome opens its Extensions page by itself.
 
 1. Turn on the **Developer mode** switch (top right of the page).
 2. Click **Load unpacked** (top left).
 3. In the window that opens, press **⌘ Shift G**, then **⌘ V** (the folder is already copied), then **Enter**.
-4. Click **Select**. Terminal shows ✓ **LinkedIn Connections Exporter is in Chrome** on its own.
+4. Click **Select**. Terminal shows ✓ **Network Builder for LinkedIn is in Chrome** on its own.
 
 **b. Export.** LinkedIn's Connections page opens next.
 
 1. Log in to LinkedIn if it asks.
-2. Click the **🧩 puzzle piece** in Chrome's toolbar, then **LinkedIn Connections Exporter**, then **Start export**.
+2. Click the **🧩 puzzle piece** in Chrome's toolbar, then **Network Builder for LinkedIn**, then **Full export**.
 3. Leave that tab in front while it scrolls (about a minute per 500 connections). A CSV downloads at the end, and
    Terminal spots it.
 4. At **"Import them now?"** press **Enter**. It imports in a minute or two.
 
-<sub>Why "Developer mode"? The exporter isn't in the Chrome Web Store yet, and this is how Chrome adds an extension from
-a folder. It reads your Connections page only when you click Start, and sends nothing anywhere.
+<sub>Why "Developer mode"? The extension isn't in the Chrome Web Store yet, and this is how Chrome adds an extension from
+a folder. It reads your Connections page only when you click an export button, and sends nothing anywhere except Network Builder
+on your Mac.
 No Chrome, or a work laptop that blocks this? Choose **LinkedIn's own export** at the question instead; LinkedIn emails
 you a file (10 minutes to a day), and running the install line again then imports it.
 Paused around 1,900? Click "Pause 60s & retry". A LinkedIn security check? Stop and try tomorrow.</sub>
@@ -111,6 +112,10 @@ npx -y https://github.com/lyonsv/network-builder/releases/latest/download/networ
 This installs the latest release, keeps your data, and connects network-builder to Claude Code and Claude Desktop
 (quit and reopen Claude Desktop afterwards). From 0.6.1 on, `network-builder update` does the same. No Node.js? Paste
 the installer from step 1 again; it updates too.
+
+After an update, click ↻ on **Network Builder for LinkedIn** in `chrome://extensions` and reload your LinkedIn tabs. If
+you still have the older **LinkedIn Connections Exporter** extension, remove it: Network Builder for LinkedIn exports
+connections now.
 
 ## 🚀 Build your first Ahoy pipeline
 
@@ -203,8 +208,23 @@ champion you, your warm paths in, and a brief. Then ask Claude *"Plan a campaign
 
 ### 6. Add new connections later
 
-Run the exporter on LinkedIn again, then **File → Import Connections CSV…** in the app (or
-`network-builder import ~/Downloads/<file>.csv`). New people are added and job titles refreshed.
+Open your LinkedIn **Connections** page and click **Network Builder for LinkedIn** in Chrome's toolbar:
+
+- **Get new connections** reads your newest connections and stops once it reaches 20 people in a row that Network
+  Builder already has. It usually takes seconds. It needs the app open and the extension paired (once: **Accounts → 🧩
+  Chrome extension → Copy pairing code**, then paste it in the extension); otherwise it reads your whole list instead.
+- **Full export** reads everyone again (a minute per 500 connections), which also refreshes job titles that changed.
+
+New people are added and nobody is removed.
+
+- **With the app open and the extension paired**, they go straight into Network Builder and their headlines are read
+  automatically.
+- **Otherwise** a CSV downloads: **File → Import Connections CSV…** in the app, or
+  `network-builder import ~/Downloads/<file>.csv`. You can also click **Send to Network Builder** in the extension
+  later.
+
+Lenses don't score newcomers by themselves: refresh a lens in the app, or run
+`network-builder lens rescore "<lens>" --stale` (only new or changed people).
 
 <details><summary><b>Words you'll see</b></summary>
 
@@ -247,7 +267,7 @@ limits. Dollar figures are what the same work would cost on the API, so you can 
 - **Claude can't see my network** (no `network_*` tools): restart Claude Code (`/exit`, then `network-builder claude`).
 - **"Not logged in"**: run `claude auth login`.
 - **The app won't open, or macOS says it's damaged**: `xattr -dr com.apple.quarantine "/Applications/Network Builder.app"`.
-- **The exporter finds no connections**: LinkedIn has to be in English. Reload the Connections page and start again.
+- **The export finds no connections**: LinkedIn has to be in English. Reload the Connections page and start again.
 - **LinkedIn shows a security check**: stop and try again tomorrow.
 - **Profiles show "paused (rate limit)"**: web search is rate-limited on your plan. It backs off by itself; if it keeps
   happening, it waits for you to click **Resume**.
@@ -266,7 +286,7 @@ limits. Dollar figures are what the same work would cost on the API, so you can 
   signed, so the first time, right-click it and choose **Open**.
 - **Connections without the extension:** LinkedIn → **Settings → Data privacy → Get a copy of your data →
   Connections**. Any CSV with name and title columns works too: `network-builder import <file>`.
-- **The connections exporter by hand:** [chrome-linkedin-connections-exporter](https://github.com/lyonsv/chrome-linkedin-connections-exporter).
+- **The Chrome extension by hand:** Load unpacked the `extension/` folder of this repo (see [extension/README.md](extension/README.md)).
 
 </details>
 

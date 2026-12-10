@@ -33,6 +33,11 @@ button.link { border: 0; background: none; color: var(--accent); padding: 2px 4p
 .q .e { font-size: 12px; margin-top: 4px; }
 .q.failed { border-color: var(--err); }
 .empty { color: var(--muted); }
+.progress { margin: 2px 0 8px; } .count { font-weight: 600; font-size: 15px; }
+.bar { height: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; overflow: hidden; margin: 4px 0; }
+.bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.phase { font-size: 12px; color: var(--muted); }
+ul.warn { margin: 0 0 10px; padding: 8px 10px 8px 26px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -43,6 +48,38 @@ button.link { border: 0; background: none; color: var(--accent); padding: 2px 4p
 </header>
 <main>
   <div id="flash"></div>
+  <section id="cxSec">
+    <h3>Your connections</h3>
+    <div id="cxAway">
+      <p class="muted" style="margin:0 0 8px">Add the people you’ve connected with on LinkedIn to Network Builder. Run it again any time: new people are added and job titles refreshed.</p>
+      <div class="row" style="margin-top:0"><button class="primary" id="cxOpen">Open my Connections page</button></div>
+    </div>
+    <div id="cxMain" hidden>
+      <div class="progress">
+        <div class="count"><span id="cxCount">0</span><span id="cxTotal" class="muted"></span></div>
+        <div class="bar"><div id="cxBar"></div></div>
+        <div id="cxPhase" class="phase">Ready.</div>
+      </div>
+      <div id="cxDecision" class="msg warn" hidden>
+        <div class="row" style="margin-top:0">
+          <button class="primary" id="cxWait">Pause 60s &amp; retry</button>
+          <button id="cxFinish">Stop and keep what’s collected</button>
+        </div>
+      </div>
+      <div id="cxError" class="msg err" hidden></div>
+      <div id="cxOk" class="msg ok" hidden></div>
+      <ul id="cxWarnings" class="warn" hidden></ul>
+      <div class="row">
+        <button class="primary" id="cxStart" title="Reads the newest connections until it reaches 20 people Network Builder already has">Get new connections</button>
+        <button id="cxFull" title="Reads your whole list: also refreshes everyone's job titles">Full export</button>
+        <button id="cxStop" hidden>Stop</button>
+        <button id="cxSend" hidden>Send to Network Builder</button>
+        <button class="link" id="cxDownload" hidden>Download CSV</button>
+      </div>
+      <p class="muted" id="cxHint" style="margin:8px 0 0;font-size:12px">Keep the LinkedIn tab in front while it runs (Chrome slows down background tabs). You can close this popup.</p>
+      <button class="link" id="cxDiag" hidden>Copy diagnostics</button>
+    </div>
+  </section>
   <section id="pairSec" hidden>
     <h3>Pair with Network Builder</h3>
     <ol>
@@ -68,9 +105,10 @@ button.link { border: 0; background: none; color: var(--accent); padding: 2px 4p
     <div id="queue"></div>
     <div class="row" id="queueActions" hidden><button id="retryAll">Retry now</button></div>
   </section>
-  <h3>How to use</h3>
+  <h3>Adding people to accounts</h3>
   <p class="muted" style="margin:0">Open someone’s LinkedIn profile and click <b>＋ Network Builder</b> next to Message / More. Pick the account and their role in the buying committee. Only the profile you’re viewing is read, and only when you click.</p>
 </main>
+<script src="connections-lib.js"></script>
 <script src="popup.js"></script>
 </body>
 </html>

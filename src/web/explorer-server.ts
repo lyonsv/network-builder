@@ -19,7 +19,9 @@ import {
   type OrgResearchData, type OrgResearchKnown, type OrgResearchPassId,
 } from '../llm/org-research';
 import { sameName } from '../accounts/identity';
-import { withLedger } from '../db/store';
+import { dbProfileCache, withLedger } from '../db/store';
+import { parsePeopleCsv } from '../io/csv';
+import { enrichProfiles } from '../llm/enrich';
 import type {
   CostTracker,
   CrmMatch,
@@ -33,8 +35,11 @@ import type {
   JobQueueState,
   Lens,
   LensScore,
+  EnrichedFields,
+  Person,
   SavedList,
 } from '../types';
+import { DEFAULTS } from '../types';
 import {
   HTML_HEADERS,
   HttpError,
@@ -66,6 +71,7 @@ export type AhoyCheckFn = typeof checkAhoy;
 export type AhoyProposalFn = typeof sendAhoyProposal;
 export type OrgInferFn = typeof runOrgInference;
 export type OrgResearchFn = typeof runOrgResearchPass;
+export type EnrichFn = typeof enrichProfiles;
 
 export interface ExplorerServerOptions {
   store: Store;
@@ -91,6 +97,8 @@ export interface ExplorerServerOptions {
   orgModel?: string;
   /** web org-research pass hook (tests); default runOrgResearchPass (seed pass on `researchModel`, the rest on `orgModel`) */
   orgResearchFn?: OrgResearchFn;
+  /** headline profiling for connections the Chrome extension imports (tests); default enrichProfiles */
+  enrichFn?: EnrichFn;
   /** model for light dossiers (default haiku) */
   lightModel?: string;
   /** first-pass lens model (default haiku) */
@@ -128,6 +136,8 @@ const LENS_ID = /^[a-z0-9-]{1,80}$/;
 /** list walks from the extension: rows per POST /ext/capture-list, rows per run (the extension caps runs at 500) */
 export const LIST_ROWS_PER_REQUEST = 100;
 export const LIST_ROWS_PER_RUN = 1000;
+/** connections per POST /ext/import-connections (the extension sends a big export in chunks of 1,000) */
+export const CONNECTIONS_PER_REQUEST = 2000;
 
 const stripPrompt = ({ prompt: _p, ...l }: SavedList & { prompt?: string | null }): SavedList => l;
 
@@ -1538,11 +1548,80 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
     return next;
   };
 
-  /** /ext/* — the Chrome extension. Long-lived capture token (header X-NB-Capture); only adds data, never spends money. */
+  /**
+   * Connections exported by the Chrome extension (POST /ext/import-connections, CSV in chunks). The same merge as
+   * `network-builder import`: new people are added, existing ones refreshed, nothing is removed. Then their headlines
+   * are profiled in the background (cached per person + title, so only new or changed titles cost anything), as the
+   * import command does. The user started this by pressing Start export on their own Connections page.
+   */
+  const enrichFn = opts.enrichFn ?? enrichProfiles;
+  let headlineChain: Promise<void> = Promise.resolve();
+  const profileHeadlines = (rows: Person[]) => {
+    headlineChain = headlineChain.then(async () => {
+      if (controller.signal.aborted || closing) return;
+      try {
+        const out = await enrichFn<Person & EnrichedFields>(rows as (Person & EnrichedFields)[], {
+          batchSize: DEFAULTS.enrichBatchSize,
+          concurrency: DEFAULTS.enrichConcurrency,
+          model: DEFAULTS.enrichModel,
+          cache: dbProfileCache(store, DEFAULTS.enrichModel),
+          costs,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        reloadPeople();
+        const failed = out.filter((x) => !x.profile).length;
+        emit({ type: 'reload', reason: 'connections from the Chrome extension were profiled' });
+        if (failed) {
+          emit({ type: 'notice', level: 'warn', message: `Couldn’t read ${failed} new headline${failed === 1 ? '' : 's'} with Claude; the next import retries them.` });
+        }
+      } catch (e) {
+        if (!(isAbortError(e) || controller.signal.aborted)) {
+          emit({ type: 'notice', level: 'warn', message: `Imported connections, but reading their headlines failed: ${(e as Error)?.message ?? e}. The next import retries.` });
+        }
+      }
+    });
+  };
+  /** LinkedIn profile slugs (decoded, lower-case) of everyone in the network: lets the extension's "Get new
+   * connections" stop at the first run of people Network Builder already has. */
+  const extKnownConnections = () => {
+    const slugs = new Set<string>();
+    for (const p of people.values()) {
+      const m = /linkedin\.com\/in\/([^/?#]+)/i.exec(p.url ?? '');
+      if (!m) continue;
+      let slug = m[1]!;
+      try {
+        slug = decodeURIComponent(slug);
+      } catch {
+        /* keep as is */
+      }
+      slugs.add(slug.toLowerCase());
+    }
+    return { slugs: [...slugs], people: people.size };
+  };
+  const extImportConnections = (body: Record<string, unknown>) => {
+    const csv = typeof body.csv === 'string' ? body.csv : '';
+    if (!csv.trim()) throw new HttpError(400, '`csv` is required');
+    const parsed = parsePeopleCsv(csv);
+    const rows = parsed.people;
+    if (!rows.length) throw new HttpError(400, `no connections in that export${parsed.warnings[0] ? ` (${parsed.warnings[0]})` : ''}`);
+    if (rows.length > CONNECTIONS_PER_REQUEST) throw new HttpError(413, `send at most ${CONNECTIONS_PER_REQUEST} connections per request`);
+    const known = store.getPeople(rows.map((r) => r.id));
+    const added = rows.filter((r) => !known.has(r.id)).length;
+    store.upsertPeople(rows, 'chrome-extension');
+    reloadPeople();
+    emit({ type: 'reload', reason: 'connections imported from the Chrome extension' });
+    if (added) emit({ type: 'notice', level: 'info', message: `Added ${added} new connection${added === 1 ? '' : 's'} from LinkedIn.` });
+    profileHeadlines(rows);
+    return { ok: true, received: rows.length, added, updated: rows.length - added, skipped: parsed.skipped, total: store.stats().people };
+  };
+
+  /** /ext/* — the Chrome extension. Long-lived capture token (header X-NB-Capture); only adds data. The one model cost is
+   * reading new connections' headlines after an export, the same as `network-builder import` (cents per 1,000). */
   const handleExtension = async (req: IncomingMessage, res: ServerResponse, url: URL, method: string) => {
     checkExtensionRequest(req, port);
     const route = `${method} ${url.pathname}`;
-    const known = ['GET /ext/ping', 'GET /ext/accounts', 'GET /ext/lookup', 'POST /ext/capture', 'POST /ext/capture-list'];
+    const known = ['GET /ext/ping', 'GET /ext/accounts', 'GET /ext/lookup', 'POST /ext/capture', 'POST /ext/capture-list', 'POST /ext/import-connections', 'GET /ext/known-connections'];
     if (!known.includes(route)) throw new HttpError(known.some((k) => k.endsWith(` ${url.pathname}`)) ? 405 : 404, 'not found');
     const stored = store.getMeta('ext_token') ?? '';
     if (!stored || !safeEqual(String(req.headers['x-nb-capture'] ?? ''), stored)) {
@@ -1570,6 +1649,14 @@ export async function startExplorerServer(opts: ExplorerServerOptions): Promise<
         if (closing) throw new HttpError(503, 'Network Builder is shutting down');
         notifyIfChanged();
         return sendJson(res, 200, extCaptureList(body));
+      }
+      case 'GET /ext/known-connections':
+        return sendJson(res, 200, extKnownConnections());
+      case 'POST /ext/import-connections': {
+        const body = await readJsonBody(req);
+        if (closing) throw new HttpError(503, 'Network Builder is shutting down');
+        notifyIfChanged();
+        return sendJson(res, 200, extImportConnections(body));
       }
     }
   };

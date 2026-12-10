@@ -196,7 +196,7 @@ async function boot(): Promise<void> {
     await win.loadURL(page('Welcome', '<h2>Welcome to Network Builder</h2><p>Pick the CSV of your LinkedIn connections to get started.</p>'));
     const r = await dialog.showOpenDialog(win, {
       title: 'Choose your LinkedIn connections CSV',
-      message: 'Export it with the Chrome extension (github.com/lyonsv/chrome-linkedin-connections-exporter) or from LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',
+      message: 'Export it with the Network Builder Chrome extension (run network-builder setup to add it) or from LinkedIn → Settings → Data privacy → Get a copy of your data → Connections.',
       properties: ['openFile'],
       filters: [{ name: 'CSV', extensions: ['csv'] }],
       defaultPath: app.getPath('downloads'),

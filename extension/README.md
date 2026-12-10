@@ -1,19 +1,24 @@
 # Network Builder for LinkedIn (Chrome extension)
 
-Adds a **＋ Network Builder** button next to *Message / More* on LinkedIn profiles. One click files the person, with
-their full profile, under an **account** (a company you're targeting) in your local Network Builder. From there Claude
-can plan an ABX campaign with `network_get_account`. On a company's **People** tab or a **people search**, a
-**⇣ Map to Network Builder** button files the list you're looking at under an account
-([Mapping a team from a list](#mapping-a-team-from-a-list)).
+Does two things, both only when you click:
+
+1. **Exports your connections** from LinkedIn's Connections page into Network Builder
+   ([Exporting your connections](#exporting-your-connections)). **Get new connections** picks up just the people
+   you've connected with since last time.
+2. **Adds people to accounts.** A **＋ Network Builder** button next to *Message / More* on LinkedIn profiles files the
+   person, with their full profile, under an **account** (a company you're targeting). From there Claude can plan an
+   ABX campaign with `network_get_account`. On a company's **People** tab or a **people search**, a
+   **⇣ Map to Network Builder** button files the list you're looking at under an account
+   ([Mapping a team from a list](#mapping-a-team-from-a-list)).
 
 - **Reads only what is on your screen, and only when you click.** For a profile, it then opens that person's own
   "Show all" lists (experience, education, skills, certifications, languages, volunteering, honours) in a minimized
   window, reads them and closes it, so it captures every role with dates and tenure, just as you'd see clicking
   through. Full profiles are always one click per person; nothing opens profiles for you.
 - **Lists are walked only in the tab you're looking at**, after you press Start, at human pace and within caps (below).
-- **Sends only to your own machine** (`http://127.0.0.1:<port>`). It contacts no other server, and nothing costs money.
-- **People you capture are not added to your network.** They live under the account, never in your connections,
-  lenses or exports.
+- **Sends only to your own machine** (`http://127.0.0.1:<port>`). It contacts no other server.
+- **People you capture for accounts are not added to your network.** They live under the account, never in your
+  connections, lenses or exports. Only the connections export adds people to your network.
 
 ## Install (unpacked)
 
@@ -45,6 +50,41 @@ shows what it read, and after saving, how many roles and schools were stored. If
 visible profile is saved instead.
 
 After updating the extension's files, click ↻ on its card in `chrome://extensions` and reload your LinkedIn tabs.
+
+## Exporting your connections
+
+1. Open your Connections page: <https://www.linkedin.com/mynetwork/invite-connect/connections/> (the popup has an
+   **Open my Connections page** button). LinkedIn has to be in English.
+2. Click the extension icon, then:
+   - **Get new connections**: reads newest first (LinkedIn's default *Sort by: Recently added*) and stops after 20
+     people in a row that Network Builder already has. Seconds for a few new people. If Network Builder isn't running
+     or paired, it can't tell who's new, so it reads the whole list (and says so).
+   - **Full export**: reads your whole list, which also refreshes everyone's job titles.
+3. **Keep the LinkedIn tab in front** while it scrolls, about a minute per 500 connections. Chrome slows down background
+   tabs, so the export pauses (and says so) while the tab is hidden. You can close the popup.
+4. When it's done:
+   - **Paired and Network Builder running:** the connections go straight in. The popup says how many were new and
+     how many were already there. Network Builder then reads the new headlines with Claude (cached per person and
+     title, so only new or changed titles cost anything: about $0.20 per 1,000), the same as `network-builder import`.
+   - **Otherwise:** `linkedin-connections-YYYY-MM-DD.csv` downloads. Start Network Builder and click **Send to Network
+     Builder** in the popup, or import the file (**File → Import Connections CSV…**, or `network-builder import <file>`).
+
+Re-running is safe: people are merged by profile URL, so new connections are added and job titles refreshed. Nobody is
+removed, and your lenses, removals and lists are untouched. Lenses don't score newcomers on their own: refresh the lens
+in the app, or run `network-builder lens rescore "<lens>" --stale`.
+
+**When loading stalls (around 1,900 connections).** LinkedIn tapers off there: the list switches to a "load more"
+button and loads slowly or stops for a while. After several retries with nothing new, the page and the popup ask you to
+choose **Pause 60s & retry** (as often as you like; it also waits longer between loads each time) or **Stop and keep
+what's collected**. A stopped or partial run is still sent (or downloaded): merging means nothing is lost, and the next
+run fills the gap.
+
+**It fails loudly** rather than quietly giving you less: no cards found (LinkedIn changed its page, or it isn't in
+English), the list ending before the count in the page header (about 1% short is normal: LinkedIn counts deactivated
+members), a rate-limit or "Something went wrong" banner, a login or security checkpoint, or the tab closed mid-run
+(the popup notices the missing heartbeat and keeps what was collected). **Copy diagnostics** in the popup helps with bug
+reports. The code is `connections.js` (the LinkedIn tab) and `connections-lib.js` (CSV, dates, sending), merged in from
+the former *LinkedIn Connections Exporter* extension, which you can remove from Chrome.
 
 ## Mapping a team from a list
 
@@ -100,7 +140,7 @@ small, map one team at a time, and stop if you see a security check.
 
 | You see | What it means / what to do |
 |---|---|
-| Badge **!**, "Not paired" | Pair it (above). |
+| Badge **!**, "Not paired" | Pair it (above). A connections export still works: it downloads a CSV instead. |
 | "Network Builder isn't running" | Start the app or `network-builder`. Profiles you save meanwhile wait in the extension (the badge shows how many) and are sent automatically once it answers. Retries run every minute. |
 | "Pairing rejected" | The pairing was reset, or you're using a different database. Paste a fresh code. |
 | Port changed | If another program had the explorer's usual port, it picked a new one. Re-pair from the popup. |

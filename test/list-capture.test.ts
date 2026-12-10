@@ -574,11 +574,11 @@ describe('extension safeguards (static checks, so they cannot quietly regress)',
     expect(listBranch).toMatch(/filtersOf\(location\.href\) !== startFilters/);
   });
 
-  it('the manifest asks for no new permissions and loads the reader before content.js', () => {
+  it('the manifest asks for no new permissions and loads the reader before content.js (connections export last)', () => {
     const m = JSON.parse(readFileSync(path.join(root, 'extension/manifest.json'), 'utf8'));
     expect(m.permissions).toEqual(['storage', 'alarms', 'notifications']);
     expect(m.host_permissions).toEqual(['http://127.0.0.1/*']);
-    expect(m.content_scripts[0].js).toEqual(['list-reader.js', 'content.js']);
+    expect(m.content_scripts[0].js).toEqual(['list-reader.js', 'content.js', 'connections-lib.js', 'connections.js']);
     expect(m.description.length).toBeLessThanOrEqual(132);
   });
 });
